@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>推敲 · 文房 | 泠墨</title>
+<script>
+/* 跨页墨幕接力：带 enter=1 打开时，首帧即盖全墨，随后接播退场（同 index/fengya/feibai）。 */
+if (/[?&]enter=1(?:&|$)/.test(location.search)) document.documentElement.className += ' ink-enter';
+</script>
+<style>
+  @font-face {
+    font-family: "Zhi Mang Xing";
+    src: url("assets/fonts/ZhiMangXing-Regular.ttf") format("truetype");
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "LXGW Pinyin";
+    src: url("assets/fonts/LXGWWenKai-pinyin.woff2") format("woff2");
+    font-display: swap;
+  }
+  :root {
+    --paper: #F5F0E6;
+    --jiao: #26221C;
+    --nong: #433D33;
+    --zhong: #665E4F;
+    --dan: #948B79;
+    --qing: #B3AA97;
+    --seal: #B02E23;
+    --gold: #C9A34E;
+    --font-xingkai: "华文行楷", "STXingkai", "STXingkai SC", "Xingkai SC", "Zhi Mang Xing", serif;
+    --font-brush: "Zhi Mang Xing", var(--font-xingkai);
+    --font-kai: var(--font-xingkai);
+    --font-ink: "LXGW WenKai", "霞鹜文楷", var(--font-xingkai);
+    --font-ui: var(--font-xingkai);
+    --font-pinyin: "LXGW Pinyin", var(--font-xingkai);
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100%; height:100%; overflow:hidden; background:#221F1A; }
+  body { font-family:var(--font-ui); -webkit-user-select:none; user-select:none; }
+
+  #stage {
+    position:absolute; left:50%; top:50%;
+    width:1920px; height:1080px;
+    transform:translate(-50%,-50%) scale(1); transform-origin:center center;
+    background:var(--paper) url(assets/paper/paper-bg.png) center/cover no-repeat;
+    overflow:hidden;
+  }
+  #stage::before {
+    content:''; position:absolute; inset:0; pointer-events:none;
+    background:linear-gradient(180deg, rgba(245,240,230,.62), rgba(245,240,230,.36));
+  }
+
+  /* 顶栏 */
+  #topbar {
+    position:absolute; left:48px; right:48px; top:24px; height:76px;
+    display:flex; align-items:flex-end; gap:24px; z-index:3;
+    border-bottom:1px solid rgba(102,94,79,.32);
+  }
+  .brand { display:flex; align-items:baseline; gap:18px; flex:1; }
+  .brand h1 { font-family:var(--font-brush); font-size:54px; font-weight:400; color:var(--jiao); line-height:1; }
+  .brand .sub { font-size:19px; color:var(--zhong); letter-spacing:2px; }
+  .brand .sub b { color:var(--seal); font-weight:400; }
+  #save-state { font-size:16px; color:var(--dan); min-width:110px; text-align:right; }
+  #save-state.dirty { color:var(--seal); }
+
+  /* 泠-168 维度二/四：按钮补键盘焦点环 + hover 贴图墨底（ui-ink-wash.png，守"墨底是贴图非实心块"红线），
+     hover 朱砂边框/字色保留；过渡补齐 border-color/color 并 .18s→.25s 与主页面节奏统一。
+     position/isolation/overflow 仅为伪元素建定位与裁切上下文，不改 padding/尺寸/布局。 */
+  button, .btn {
+    position:relative; isolation:isolate; overflow:hidden;
+    font-family:var(--font-ui); font-size:17px; color:var(--nong);
+    background:rgba(255,253,247,.62); border:1px solid rgba(102,94,79,.48);
+    border-radius:2px; padding:7px 15px; cursor:pointer;
+    transition:opacity .25s ease, background-color .25s ease, border-color .25s ease, color .25s ease;
+  }
+  button::before, .btn::before {
+    content:''; position:absolute; inset:0; z-index:-1; pointer-events:none;
+    background:url("assets/ink/ui-ink-wash.png") center center / 100% 60% no-repeat;
+    opacity:0; transition:opacity .25s ease;
+  }
+  button:hover::before, .btn:hover::before,
+  button:focus-visible::before, .btn:focus-visible::before { opacity:1; }
+  button:hover, .btn:hover { border-color:var(--seal); color:var(--seal); }
+  button:focus-visible, .btn:focus-visible { outline:1px solid var(--seal); outline-offset:3px; }
+  button:disabled { opacity:.42; cursor:default; }
+  button:disabled::before { opacity:0; }
+  button.primary { border-color:var(--seal); color:var(--seal); }
+  button.on { background:rgba(176,46,35,.14); border-color:var(--seal); color:var(--seal); }
+  button.tiny { font-size:15px; padding:3px 9px; }
+  .top-actions { display:flex; gap:10px; align-items:center; }
+
+  /* 三区 */
+  #workspace { position:absolute; left:48px; right:48px; top:116px; bottom:96px; display:flex; gap:18px; z-index:2; }
+  /* 泠-168 维度三：UI 面板可见边框按规范 U3 透明化（保留 1px 占位、不改尺寸/布局），
+     靠半透明纸底 + 轻投影 + 标题朱线分组；active 朱框 / 锚点 / 印章等语义符号不动。 */
+  .panel {
+    background:rgba(255,253,247,.60); border:1px solid transparent;
+    box-shadow:0 2px 14px rgba(38,34,28,.06); position:relative;
+  }
+  .panel > h2 {
+    font-family:var(--font-xingkai); font-weight:400; font-size:22px; color:var(--jiao);
+    padding:9px 14px 7px; border-bottom:1px solid rgba(176,46,35,.24); letter-spacing:2px;
+  }
+  .panel > h2 small { font-size:15px; color:var(--dan); letter-spacing:0; margin-left:8px; }
+  #left-panel { width:388px; flex:none; display:flex; flex-direction:column; }
+  #center-panel { flex:1; min-width:0; display:flex; flex-direction:column; }
+  #right-panel { width:376px; flex:none; display:flex; flex-direction:column; }
+
+  /* 左：字组 */
+  .field { padding:10px 14px 4px; }
+  .field label { display:block; font-size:15px; color:var(--zhong); margin-bottom:5px; }
+  .field input[type=text], .field textarea, .modal textarea {
+    font-family:var(--font-ink); font-size:17px; color:var(--jiao);
+    background:rgba(255,255,255,.52); border:1px solid rgba(102,94,79,.38); border-radius:2px;
+    padding:6px 8px; width:100%; outline:none; resize:none;
+  }
+  .field input:focus, .field textarea:focus { border-color:var(--seal); background:rgba(255,255,255,.78); }
+  #poem-input { height:66px; line-height:1.6; }
+  .field .hintline { font-size:15px; color:var(--dan); margin:5px 0 2px; line-height:1.5; }
+  .row-btns { display:flex; gap:8px; padding:6px 14px 10px; }
+  .row-btns button { flex:1; }
+
+  #zi-list { flex:1; overflow-y:auto; padding:6px 10px 12px; }
+  #zi-list::-webkit-scrollbar, #issue-list::-webkit-scrollbar { width:7px; }
+  #zi-list::-webkit-scrollbar-thumb, #issue-list::-webkit-scrollbar-thumb { background:rgba(102,94,79,.35); }
+  .zi-row {
+    display:flex; align-items:center; gap:7px; padding:5px 7px; margin-bottom:4px;
+    border:1px solid transparent; cursor:pointer;
+  }
+  .zi-row:hover { background:rgba(176,46,35,.05); }
+  .zi-row.active { border-color:var(--seal); background:rgba(176,46,35,.09); }
+  .zi-row .idx { font-size:14px; color:var(--qing); width:25px; flex:none; }
+  .zi-row .zi { font-family:var(--font-xingkai); font-size:24px; color:var(--jiao); width:34px; flex:none; text-align:center; }
+  .zi-row input { font-family:var(--font-pinyin); font-size:16px; color:var(--nong); width:108px; flex:1;
+    background:rgba(255,255,255,.5); border:1px solid rgba(102,94,79,.32); padding:3px 5px; outline:none; }
+  .zi-row input:focus { border-color:var(--seal); }
+  .zi-row input.alt { width:80px; flex:none; color:var(--dan); }
+  .zi-row .cnt { font-size:13px; color:var(--dan); width:26px; text-align:right; flex:none; }
+
+  /* 中：时间轴 */
+  #tl-tools { display:flex; align-items:center; gap:10px; padding:8px 12px; border-bottom:1px solid rgba(102,94,79,.22); flex:none; }
+  #tl-tools .sp { flex:1; }
+  #tl-tools label { font-size:15px; color:var(--zhong); }
+  #tl-tools select { font-family:var(--font-ui); font-size:15px; color:var(--nong);
+    background:rgba(255,255,255,.6); border:1px solid rgba(102,94,79,.38); padding:3px 6px; outline:none; }
+  #tl-wrap { position:relative; flex:1; min-height:0; cursor:crosshair; }
+  #timeline { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  #tl-tip { font-size:15px; color:var(--dan); padding:6px 12px; border-top:1px solid rgba(102,94,79,.18); flex:none; line-height:1.5; }
+  #tl-tip kbd { font-family:var(--font-ui); color:var(--seal); }
+  #projection {
+    flex:none; height:104px; overflow-y:auto; padding:7px 12px;
+    border-top:1px solid rgba(176,46,35,.22);
+    font-family:var(--font-xingkai); font-size:23px; color:var(--nong); line-height:1.6; letter-spacing:3px;
+  }
+  #projection .judu { color:var(--seal); }
+  #projection .bad { color:var(--seal); text-decoration:underline wavy; }
+
+  /* 右：属性与校验 */
+  #prop-box { flex:none; padding:10px 14px 12px; border-bottom:1px solid rgba(102,94,79,.22); }
+  #prop-box .none { font-size:16px; color:var(--dan); padding:16px 0; }
+  .prop-grid { display:grid; grid-template-columns:52px 1fr; gap:8px 10px; align-items:center; }
+  .prop-grid label { font-size:15px; color:var(--zhong); }
+  .prop-grid input, .prop-grid select { font-family:var(--font-pinyin); font-size:16px; color:var(--jiao);
+    background:rgba(255,255,255,.6); border:1px solid rgba(102,94,79,.38); padding:4px 6px; outline:none; width:100%; }
+  .prop-grid input:focus, .prop-grid select:focus { border-color:var(--seal); }
+  #prop-actions { display:flex; gap:8px; margin-top:10px; }
+  #prop-actions button { flex:1; }
+  #issue-head { padding:8px 14px 4px; font-size:16px; color:var(--zhong); }
+  #issue-head b { color:var(--seal); font-weight:400; }
+  #issue-list { flex:1; overflow-y:auto; padding:2px 12px 12px; font-size:15px; }
+  .issue { border-left:3px solid var(--seal); background:rgba(176,46,35,.06); padding:6px 8px; margin-bottom:5px; cursor:pointer; color:var(--nong); }
+  .issue:hover { background:rgba(176,46,35,.13); }
+  .issue .code { color:var(--seal); margin-right:6px; }
+  .issue .mt { color:var(--dan); font-size:15px; }
+  .ok-line { color:var(--zhong); padding:12px 8px; }
+
+  /* 底栏 */
+  #bottombar {
+    position:absolute; left:48px; right:48px; bottom:18px; height:64px; z-index:3;
+    display:flex; align-items:center; gap:12px; padding:0 14px;
+    background:rgba(255,253,247,.66); border:1px solid rgba(102,94,79,.34);
+  }
+  #bottombar .sep { width:1px; height:32px; background:rgba(102,94,79,.28); margin:0 4px; }
+  #bottombar label { font-size:15px; color:var(--zhong); }
+  #bottombar input[type=range] { width:110px; accent-color:var(--seal); }
+  #time-read { font-family:var(--font-pinyin); font-size:19px; color:var(--jiao); min-width:118px; }
+  #transport { display:flex; gap:8px; }
+  #metro-wrap { display:flex; align-items:center; gap:7px; }
+  .spacer { flex:1; }
+  #audio-state { font-size:15px; color:var(--dan); }
+
+  /* 导入导出弹层 / 提示 */
+  .modal {
+    position:absolute; inset:0; z-index:20; display:none;
+    background:rgba(34,31,26,.54); align-items:center; justify-content:center;
+  }
+  .modal.open { display:flex; }
+  .modal .sheet {
+    width:960px; max-height:80%; background:var(--paper);
+    border:1px solid var(--seal); padding:22px 24px; display:flex; flex-direction:column; gap:12px;
+    box-shadow:0 12px 48px rgba(0,0,0,.3);
+  }
+  .modal h3 { font-family:var(--font-brush); font-size:32px; font-weight:400; color:var(--jiao); }
+  .modal textarea { flex:1; min-height:320px; font-family:monospace; font-size:14px; line-height:1.5; }
+  .modal .foot { display:flex; gap:10px; justify-content:flex-end; }
+  #toast {
+    position:absolute; left:50%; bottom:100px; transform:translateX(-50%) translateY(10px);
+    background:rgba(38,34,28,.92); color:#F5F0E6; font-size:17px; padding:9px 20px;
+    z-index:30; opacity:0; pointer-events:none; transition:opacity .2s, transform .2s;
+  }
+  #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+
+  /* 跨页墨幕接力：与 index/fengya/feibai 同版，只动 opacity/transform */
+  #handoff-solid, #handoff-dissolve {
+    position:fixed; inset:0; pointer-events:none; opacity:0; background-color:#17140f;
+  }
+  #handoff-solid {
+    z-index:98; background-image:url(assets/transition/ink-solid.png);
+    background-size:100% 100%; background-position:center; background-repeat:no-repeat;
+  }
+  #handoff-dissolve {
+    z-index:99; background-image:url(assets/transition/ink-dissolve-v4.png);
+    background-size:100% 100%; background-position:center; background-repeat:no-repeat;
+    transform-origin:50% 50%; will-change:transform, opacity;
+  }
+  html.ink-enter #handoff-solid { animation:handoff-solid-out 620ms linear both; }
+  html.ink-enter #handoff-dissolve { animation:handoff-dissolve-out 620ms linear both; }
+  #handoff-solid.to-index { animation:handoff-solid-in 300ms linear both; }
+  @keyframes handoff-solid-out { 0%,26% { opacity:1; } 100% { opacity:0; } }
+  @keyframes handoff-dissolve-out {
+    0%,26% { opacity:1; transform:scale(1); }
+    42% { opacity:1; transform:scale(1.03); }
+    100% { opacity:0; transform:scale(1.62); }
+  }
+  @keyframes handoff-solid-in { 0% { opacity:0; } 100% { opacity:1; } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="topbar">
+    <div class="brand"><h1>推敲</h1><span class="sub">文房 · 风雅谱面　<b>人定拍位，字从谱出</b></span></div>
+    <span id="save-state">未改动</span>
+    <div class="top-actions">
+      <button id="btn-import">导入</button>
+      <button id="btn-export">导出</button>
+      <button id="btn-trial" class="primary">试打</button>
+      <button id="btn-home">归园</button>
+    </div>
+  </div>
+
+  <div id="workspace">
+    <section class="panel" id="left-panel">
+      <h2>字组 <small>诗行 → 字 · 拼音</small></h2>
+      <div class="field">
+        <label for="poem-input">诗文（每行一句，标点作句读）</label>
+        <textarea id="poem-input" placeholder="床前明月光，疑是地上霜。"></textarea>
+        <div class="hintline">拆字只生成字组行；拼音由你填写，拍位由你逐颗定。</div>
+      </div>
+      <div class="row-btns">
+        <button id="btn-split">拆字组</button>
+        <button id="btn-lay" class="primary">铺谱</button>
+      </div>
+      <div id="zi-list"></div>
+    </section>
+
+    <section class="panel" id="center-panel">
+      <h2>谱面 <small>时间轴 · 判定线 x=220 对齐对局</small></h2>
+      <div id="tl-tools">
+        <label for="snap-sel">吸附</label>
+        <select id="snap-sel" title="按拍的分数吸附，实际毫秒随下方 BPM 自动换算（泠-184）"><option value="0.125">1/8 拍</option><option value="0.25">1/4 拍</option><option value="0.5">1/2 拍</option><option value="1" selected>1 拍</option></select>
+        <span id="snap-read" style="font-size:14px;color:var(--zhong);white-space:nowrap;">1 拍 · 800ms</span>
+        <label for="zoom-sel">缩放</label>
+        <select id="zoom-sel"><option value="0.10">疏</option><option value="0.18" selected>中</option><option value="0.30">密</option><option value="0.50">极密</option></select>
+        <div class="sp"></div>
+        <button id="btn-zoom-out" class="tiny">« 左移</button>
+        <button id="btn-zoom-home" class="tiny">回首</button>
+        <button id="btn-zoom-in" class="tiny">右移 »</button>
+      </div>
+      <div id="tl-wrap"><canvas id="timeline"></canvas></div>
+      <div id="tl-tip"><kbd>拖</kbd> 改拍位　<kbd>右键</kbd> 删　<kbd>滚轮</kbd> 移轴　<kbd>字母键</kbd> 打字铺谱　<kbd>空格</kbd> 句读　<kbd>←→</kbd> 步进　<kbd>Ctrl+Z</kbd> 撤销</div>
+      <div id="projection" title="文本 = 谱面投影，由 note 序列拼出"></div>
+    </section>
+
+    <section class="panel" id="right-panel">
+      <h2>校勘 <small>错处即改，校验随改随算</small></h2>
+      <div id="prop-box"><div class="none">未选中 note — 点时间轴上的字母，或按字母键新落一颗。</div></div>
+      <div id="issue-head">校验清单 <b id="issue-count">0</b> 处</div>
+      <div id="issue-list"></div>
+    </section>
+  </div>
+
+  <div id="bottombar">
+    <div id="transport"><button id="btn-play">试听 ▶</button><button id="btn-metro">节拍器</button></div>
+    <div class="sep"></div>
+    <span id="time-read">0.000 s</span>
+    <div id="metro-wrap"><label for="metro-vol">咔哒</label><input id="metro-vol" type="range" min="0" max="100" value="25"></div>
+    <div class="sep"></div>
+    <div class="field" style="padding:0; flex:1; display:flex; align-items:center; gap:8px;">
+      <label for="meta-id">谱号</label><input id="meta-id" type="text" style="width:110px;" title="导出 data/poem-<谱号>.js 的槽位键，避免覆盖内置谱">
+      <label for="meta-title">题</label><input id="meta-title" type="text" style="width:120px;">
+      <label for="meta-author">作者</label><input id="meta-author" type="text" style="width:88px;">
+      <label for="meta-song">曲</label><input id="meta-song" type="text" style="width:150px;">
+      <label for="meta-bpm">拍</label><input id="meta-bpm" type="number" min="30" max="240" style="width:64px;" title="BPM：节拍器与吸附网格共用（改拍数，吸附毫秒自动换算）">
+    </div>
+    <span id="audio-state">音频未载</span>
+  </div>
+
+  <div class="modal" id="io-modal">
+    <div class="sheet">
+      <h3 id="io-title">导出谱面</h3>
+      <div id="io-note" style="font-size:15px;color:var(--zhong);"></div>
+      <textarea id="io-text" spellcheck="false"></textarea>
+      <div class="foot">
+        <input id="io-file" type="file" accept=".json,.js,.txt" style="margin-right:auto;font-size:15px;">
+        <button id="io-copy">复制全文</button>
+        <button id="io-download">下载文件</button>
+        <button id="io-apply" class="primary">导入这段</button>
+        <button id="io-close">关闭</button>
+      </div>
+    </div>
+  </div>
+  <div id="toast"></div>
+</div>
+<div id="handoff-solid"></div>
+<div id="handoff-dissolve"></div>
+
+<!-- 脚本清单 = 唯一顺序真源（泠-63.3）：engine 七件 → data/* → 页面脚本 -->
+<script src="engine/lingmo.js"></script>
+<script src="engine/config.js"></script>
+<script src="engine/storage.js"></script>
+<script src="engine/judge.js"></script>
+<script src="engine/audio.js"></script>
+<script src="engine/clock.js"></script>
+<script src="engine/input.js"></script>
+<script src="data/poem-jingyesi.js"></script>
+<script src="data/validator.js"></script>
+<script src="data/tuiqiao-core.js"></script>
+<script src="tuiqiao.js"></script>
+</body>
+</html>

@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<!-- 泠墨 · fengya.html —— 风雅对局页（v0.2 期末，交接稿 §1.2 / §3 / §4）
+     脚本清单 = 唯一顺序真源（泠-63）：engine 七槽位 → data/* → 页面脚本 fengya.js。
+     纯 file:// 可跑：零 fetch / 零 XHR / 零外链 / 零 module / 零构建。
+     三幕同页：选谱（含校准 / 流速）→ 打谱（单轨字母流 B 线）→ 结算（逐字点亮 / 品级印 / 保存 PNG）。
+     局内零 HUD（泠-19 / 56）：墨量由纸面墨色 + 溅墨回吸演出播报，不显示任何数字。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>泠墨 · 风雅</title>
+<script>
+/* 跨页墨幕接力（2026-12-01）：带 enter=1 打开时，首帧即盖全墨，随后接播退场。 */
+if (/[?&]enter=1(?:&|$)/.test(location.search)) document.documentElement.className += ' ink-enter';
+</script>
+<style>
+  /* 泠-155 U2：字体族名与 index 真源逐字对齐（有空格写法），@font-face 注册名同步改，
+     否则 var(--font-*) 找不到内置字体。src 文件路径不变。 */
+  @font-face {
+    font-family: "Zhi Mang Xing";
+    src: url("assets/fonts/ZhiMangXing-Regular.ttf") format("truetype");
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "LXGW Pinyin";
+    src: url("assets/fonts/LXGWWenKai-pinyin.woff2") format("woff2");
+    font-display: swap;
+  }
+  :root {
+    --paper: #F5F0E6;
+    --jiao: #26221C;
+    --nong: #433D33;
+    --zhong: #665E4F;
+    --dan: #948B79;
+    --qing: #B3AA97;
+    --seal: #B02E23;
+    --gold: #C9A34E;
+    /* 〔泠-120〕所有楷体字改华文行楷。旧值留文本：
+     *   --font-kai: 'KaiTi', 'STKaiti', '楷体', 'SimSun', serif;
+     *   --font-xingkai 末尾旧兜底 'KaiTi' 一并退役；公网无华文行楷时回退内置志莽行书。 */
+    /* 泠-155 U2：六变量逐字对齐 docs/泠墨-v0.2-UI设计规范.md §U2 真源表（三页一致）。 */
+    --font-xingkai: "华文行楷", "STXingkai", "STXingkai SC", "Xingkai SC", "Zhi Mang Xing", serif;
+    --font-brush: "Zhi Mang Xing", var(--font-xingkai);
+    --font-kai: var(--font-xingkai);   /* 旧名保留：原 var(--font-kai) 引用自动转华文行楷 */
+    --font-ink: "LXGW WenKai", "霞鹜文楷", var(--font-xingkai);
+    --font-ui: var(--font-xingkai);  /* 泠-142：功能微字统一华文行楷（兜底内置志莽行书，不回落 sans） */
+    --font-pinyin: "LXGW Pinyin", var(--font-xingkai);
+    --rise-ms: 1000ms;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #221F1A; }
+  body { font-family: var(--font-ui); -webkit-user-select: none; user-select: none; }
+
+  #stage {
+    position: absolute; left: 50%; top: 50%;
+    width: 1920px; height: 1080px;
+    transform: translate(-50%, -50%) scale(1);
+    transform-origin: center center;
+    background: var(--paper);
+    overflow: hidden;
+    box-shadow: 0 0 120px rgba(0,0,0,.55);
+  }
+  /* 纸底：套用园门同款宣纸贴图（用户 2026-12-01 指令）；尺寸写死设计稿 1920×1080，
+     舞台等比缩放时纹理不漂移、与园门观感一致。纸面仍静（泠-70），只换贴图不加动画。 */
+  /* 泠-138：纸纹上叠静态柔光，右上诗笺区略暖；纸面仍静，零动画。
+     泠-123 旧写法留文本：background: var(--paper) url(paper-bg.png) center / 1920px 1080px no-repeat; */
+  #paper {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(ellipse at 78% 16%, rgba(255,252,244,.42), rgba(255,252,244,0) 58%),
+      var(--paper) url("assets/paper/paper-bg.png") center / 1920px 1080px no-repeat;
+  }
+  /* 墨量证人：非 HUD。墨色随墨量增减，枯笔时转灰起毛 */
+  #ink-face {
+    position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at 20% 50%, rgba(38,34,28,.9) 0%, rgba(38,34,28,0) 55%);
+    opacity: .42; transition: opacity .45s ease, filter .45s ease;
+  }
+  #ink-face.is-dry { filter: grayscale(1) contrast(.7); opacity: .18; }
+  #ink-face.is-dead { opacity: .06; }
+
+  .act { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity .5s ease; }
+  .act.is-active { opacity: 1; visibility: visible; }
+
+  /* ---------- 通用题签 / 按钮 ---------- */
+  .ticket {
+    position: absolute; left: 96px; top: 72px;
+    font-family: var(--font-brush); font-size: 62px; color: var(--jiao);
+    letter-spacing: .16em; line-height: 1;
+  }
+  .ticket .pinyin {
+    display: block; font-family: var(--font-pinyin); font-size: 22px;
+    color: var(--dan); letter-spacing: .28em; margin-top: 12px;
+  }
+  .seal-line { position: absolute; left: 100px; top: 210px; width: 210px; height: 1px; background: var(--qing); opacity: .6; }
+  /* 泠-155 U3：A 类 UI 可见外框 → 透明（保留 border 宽度占位，不改 padding/布局）。
+     hover 整块墨底属 U4「按版本推进」未点名项、泠-151 朱砂扫线与焦点环均不动。 */
+  .btn {
+    position: relative; isolation: isolate; overflow: hidden;  /* 泠-151 扫线 + 泠-156 贴图墨底定位；不改布局 */
+    font-family: var(--font-ui); font-size: 20px; color: var(--nong);
+    background: transparent; border: 1px solid transparent; border-radius: 2px;
+    padding: 12px 30px; cursor: pointer; letter-spacing: .1em;
+    transition: border-color .25s ease;
+  }
+  /* 泠-156 U4 纠正：hover 墨底 = ui-ink-wash.png 淡墨刷痕贴图（maxA66），不是 var(--jiao)
+     整块实心黑框；只动 opacity、字不翻白（浅墨底上浓墨字更清楚）。朱砂扫线 ::after 保留。 */
+  .btn::before {
+    content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background: url("assets/ink/ui-ink-wash.png") center center / 100% 56% no-repeat;
+    opacity: 0; transition: opacity .3s ease;
+  }
+  .btn:hover::before, .btn:focus-visible::before { opacity: 1; }
+  .btn:hover { border-color: transparent; }
+  .btn:disabled { opacity: .35; cursor: not-allowed; }
+  .btn:disabled::before { opacity: 0; }
+  /* 泠-151：键盘焦点环 + hover 朱砂细线自左扫入（纯 transform 单重运动、复用 --seal，
+     零新增资产）；disabled 不亮。判定几何 / 拍位 / 谱面 / note transform 零改。 */
+  .btn:focus-visible { outline: 1px solid var(--seal); outline-offset: 4px; }
+  .btn::after {
+    content: ''; position: absolute; left: 12px; right: 12px; bottom: 6px; height: 1px;
+    background: var(--seal); transform: scaleX(0); transform-origin: left center;
+    transition: transform .3s ease; pointer-events: none;
+  }
+  .btn:hover::after, .btn:focus-visible::after { transform: scaleX(1); }
+  .btn:disabled::after { display: none; }
+  .quiet { font-size: 17px; color: var(--dan); letter-spacing: .08em; }
+
+  /* ---------- 幕一：选谱 ---------- */
+  /* 书桌氛围层：AI 图（文房四宝，离线已压暗去水印），只作底、不抢前景字。
+     叠暖白蒙版进一步降对比：题签 / 卷轴 / 功能词始终清晰（字在上、底在下）。 */
+  #select-desk {
+    position: absolute; inset: 0; pointer-events: none;
+    background:
+      linear-gradient(180deg, rgba(245,240,230,.32) 0%, rgba(245,240,230,.54) 55%, rgba(245,240,230,.40) 100%),
+      url("assets/ui/fengya-desk-bg.png") center / cover no-repeat;
+  }
+  /* 泠-136：入场对称 + 展开可越屏——容器右缘推到屏幕外(right:-240px)，
+     使续接竹简能一直铺出屏幕被屏幕裁切，不再在容器右缘 1120px 处“阻断”露桌面；
+     入场首屏位置由 #chart-list 的 padding-right 钉回对称位（见下）。 */
+  #act-select .select-body { position: absolute; left: 210px; right: -240px; top: 250px; width: auto; }
+  /* 竹简卷轴：右起横排、横向滚动，一直滚即展开更多关。
+     泠-113：木轴/轴头全删——只留一个卷起端贴图 .roll（见下）。 */
+  .scroll-wrap { position: relative; display: flex; align-items: stretch; }
+  /* 泠-123：开屏展卷动画整体取消——卷筒静态钉在左端，竹简带直接可见、
+     立即可拖。旧 .is-unrolling 的 overflow:hidden 会让拖拽失效，一并清除。
+     唯一的卷起端：厚度恒定，不随展开变细；拖它 = 手动展卷。 */
+  .roll {
+    position: absolute; z-index: 8; left: 0; top: 0; bottom: 132px; width: 180px;
+    /* 泠-133：24 帧差分 sprite sheet（4320×854 = 24×180）；编绳已烤进每帧，
+       与柱身同相位横移（随卷筒反向转、色按柱面压暗），竹简的绳则是贴图自带，
+       两套各归其主。无端面/轴帽，左缘不透明，不会漏出底图。 */
+    background: url("assets/ui/fengya-bamboo-roll-sheet.png") 0 0 / 4320px 100% no-repeat;
+    filter: drop-shadow(4px 6px 10px rgba(38,34,28,.28));
+    cursor: ew-resize; user-select: none; touch-action: none;
+  }
+  #chart-list {
+    flex: 1 1 auto; display: flex; flex-direction: row-reverse; align-items: center;
+    gap: 0; overflow-x: auto; overflow-y: hidden;
+    /* 泠-136：右 padding 450px（约 297 屏幕 px）——把入场首屏的卷尾钉回对称位，
+       使首屏观感与泠-133 一致；容器右缘已越屏，展开时内容可铺出屏幕外。
+       左 padding 90px = 卷筒半宽——竹简左边界退到卷筒中央，不再从筒左缘露边。 */
+    padding: 16px 450px 132px 90px;
+    /* 泠-115：不用 scroll-behavior:smooth——拖拽/滚轮每帧写 scrollLeft 时
+       平滑缓动会接管并和鼠标打架（卡顿根因）。即时写 + rAF 合并才跟手。 */
+    scrollbar-width: none; -ms-overflow-style: none;   /* 泠-113：卷轴本无滚动条 */
+    /* 泠-107：每列文字自带一片竹简（.s-col），列与竹片构造级对齐。 */
+  }
+  #chart-list::-webkit-scrollbar { display: none; }   /* 泠-113：Chrome/Edge 滚动条隐去 */
+  /* 谱块（泠-108）：一谱两简——右简=诗名+作者（同简上下堆叠），左简=体·X+藏卷。
+     竹简带右起（#chart-list row-reverse），.slip-item 同样 row-reverse：
+     DOM 先右简后左简，视觉即诗名在右、体与印在左。每列 .s-col 独占一片竹简，
+     纹路按 .v0…v3 取 4 片不同资产，同谱两简必不同、谱间错开。 */
+  .slip-item {
+    position: relative; flex: 0 0 auto;
+    display: flex; flex-direction: row-reverse; align-items: stretch;
+    cursor: pointer; user-select: none;
+    padding: 0 2px;               /* 泠-112：竹简紧密相连，不再横空留缝 */
+  }
+  /* 泠-133：编绳由竹简贴图自带（随竹简走）；卷筒的绳烤进帧随柱面反向转。
+     两套方向相反、颜色各自匹配，不再共用覆盖层。 */
+  .slip-item .s-col {
+    width: 56px; height: 640px; padding: 0 2px; box-sizing: border-box;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  }
+  .slip-item .s-col.v0 { background: url("assets/ui/fengya-bamboo-slip-unit-0.png") center / 100% 100% no-repeat; }
+  .slip-item .s-col.v1 { background: url("assets/ui/fengya-bamboo-slip-unit-1.png") center / 100% 100% no-repeat; }
+  .slip-item .s-col.v2 { background: url("assets/ui/fengya-bamboo-slip-unit-2.png") center / 100% 100% no-repeat; }
+  .slip-item .s-col.v3 { background: url("assets/ui/fengya-bamboo-slip-unit-3.png") center / 100% 100% no-repeat; }
+  .slip-item .s-col + .s-col { margin-inline-start: 2px; }
+  .slip-item .s-col > div { position: relative; z-index: 2; }
+  /* 文字显式竖排（勿依赖 56px 窄列自动换行成竖排） */
+  .slip-item .s-title, .slip-item .s-author, .slip-item .s-meta, .slip-item .s-none {
+    writing-mode: vertical-rl; text-orientation: upright;
+  }
+  .slip-item .s-title { margin-top: 44px; font-family: var(--font-xingkai); font-size: 44px; color: var(--jiao); letter-spacing: .12em; line-height: 1.2; text-shadow: 0 0 8px rgba(245,240,230,.55); }
+  .slip-item .s-author { margin-top: 32px; font-family: var(--font-xingkai); font-size: 28px; color: var(--jiao); letter-spacing: .16em; text-shadow: 0 0 6px rgba(245,240,230,.75), 0 0 2px rgba(245,240,230,.6); }
+  .slip-item .s-meta { margin-top: 40px; font-family: var(--font-xingkai); font-size: 26px; color: var(--jiao); letter-spacing: .12em; text-shadow: 0 0 6px rgba(245,240,230,.75), 0 0 2px rgba(245,240,230,.6); }
+  .slip-item .s-seal-label { margin-top: 34px; writing-mode: vertical-rl; text-orientation: upright; font-family: var(--font-xingkai); font-size: 24px; color: var(--jiao); letter-spacing: .18em; text-shadow: 0 0 6px rgba(245,240,230,.7); }
+  .slip-item .s-seal { margin-top: 14px; position: relative; z-index: 2; }
+  /* 泠-179：草稿谱专属删谱口。竖排朱字，首点转「确认删？」、再点才落删；内置谱无此控件。 */
+  .slip-item .s-del { margin-top: 18px; writing-mode: vertical-rl; text-orientation: upright; font-family: var(--font-xingkai); font-size: 21px; color: var(--seal); letter-spacing: .14em; cursor: pointer; z-index: 3; text-shadow: 0 0 6px rgba(245,240,230,.75); }
+  .slip-item .s-del:hover, .slip-item .s-del:focus-visible { color: var(--jiao); }
+  .slip-item .s-del.is-armed { font-size: 19px; }
+  .slip-item .s-none { font-family: var(--font-xingkai); font-size: 25px; color: var(--dan); letter-spacing: .2em; }
+  /* 关卡分隔（泠-112）：同一条连续竹简，仅以两片空白简断开，不横空露桌面。 */
+  .slip-gap {
+    flex: 0 0 auto; position: relative; display: flex; flex-direction: row;
+    padding: 0 2px; pointer-events: none;
+  }
+  .s-blank { width: 56px; height: 640px; box-sizing: border-box; }
+  .s-blank.v0 { background: url("assets/ui/fengya-bamboo-slip-unit-0.png") center / 100% 100% no-repeat; }
+  .s-blank.v1 { background: url("assets/ui/fengya-bamboo-slip-unit-1.png") center / 100% 100% no-repeat; }
+  .s-blank.v2 { background: url("assets/ui/fengya-bamboo-slip-unit-2.png") center / 100% 100% no-repeat; }
+  .s-blank.v3 { background: url("assets/ui/fengya-bamboo-slip-unit-3.png") center / 100% 100% no-repeat; }
+  /* 泠-133：末端续接段（row-reverse 下首子元素占最右 120px）——半展开时作卷尾收口，
+     继续展开则自然露出更多关卡。 */
+  .slip-tail {
+    position: relative; flex: 0 0 120px; width: 120px; height: 640px; pointer-events: none;
+    background: url("assets/ui/fengya-bamboo-slip-unit-1.png") left center / auto 100% repeat-x;
+    opacity: .96;
+  }
+  .slip-item .s-err {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    top: calc(100% + 10px); width: 250px; writing-mode: horizontal-tb;
+    font-size: 14px; color: var(--seal); line-height: 1.7; text-align: center;
+  }
+  .slip-item.is-invalid { cursor: not-allowed; }
+  .slip-item.is-invalid .s-col { filter: grayscale(.55) brightness(1.05); }
+  .slip-item.is-invalid .s-title { color: var(--dan); }
+  /* hover 局部洇开：同园门「风雅」墨晕逻辑（泠-70），字不放大不位移，浅浅浮一层墨晕 */
+  .slip-item .ink-bloom {
+    position: absolute; right: -60px; bottom: -50px; width: 270px; height: 230px;
+    pointer-events: none; background-repeat: no-repeat; background-position: center; background-size: contain;
+    background-image: url("assets/ui/hover-jiandu.png"),
+      radial-gradient(ellipse at center, rgba(38,34,28,.20) 0%, rgba(38,34,28,.07) 48%, transparent 72%);
+    opacity: 0; transition: opacity .4s ease;
+  }
+  .slip-item:not(.is-invalid):hover .ink-bloom { opacity: .5; }
+  /* 藏卷印章：历史最佳品级单字朱印（代码画，守泠-99「印章框代码 SVG/CSS」边界）；
+     成色 = 字色（金/黑/红），未成 = 灰印；hover 浅墨晕、单击开藏卷查看层。 */
+  /* 藏卷印章（泠-107 校准）：印面缩进单简内（56px 简宽 → 44px 印面），
+     品级单字朱印，成色 = 字色（金/黑/红），未成 = 灰印；
+     hover 浅墨晕、单击开藏卷查看层。 */
+  .seal-mini {
+    position: relative; display: block; width: 44px; height: 44px;
+    border: 3px solid var(--seal); border-radius: 7px;
+    font-family: var(--font-brush); font-size: 26px; line-height: 37px; text-align: center;
+    color: var(--seal); background: rgba(245,240,230,.62); cursor: pointer;
+    text-shadow: 0 0 3px rgba(245,240,230,.9);
+    transition: opacity .3s ease;
+  }
+  .seal-mini[data-se="金"] { color: var(--gold); border-color: var(--gold); }
+  .seal-mini[data-se="黑"] { color: var(--jiao); border-color: var(--jiao); }
+  .seal-mini.is-crash { border-color: var(--dan); color: var(--dan); background: none; cursor: default; }
+  .seal-mini.is-empty { border-color: var(--dan); color: var(--dan); background: rgba(245,240,230,.46); cursor: default; }
+  .seal-mini::after {   /* hover 浅墨晕：字不放大（用户 泠-106 口径） */
+    content: ''; position: absolute; inset: -16px; pointer-events: none;
+    background: radial-gradient(ellipse at center, rgba(38,34,28,.20) 0%, rgba(38,34,28,.07) 48%, transparent 72%);
+    opacity: 0; transition: opacity .4s ease;
+  }
+  .seal-mini:not(.is-crash):hover::after { opacity: .55; }
+  /* 未开放关卡（泠-110）：竹简压灰、字转赭墨、盖「封」印，不可点、无墨晕。 */
+  .seal-mini.is-lock { border-color: #6b6154; color: #6b6154; background: rgba(245,240,230,.32); cursor: default; }
+  .slip-item.is-locked { cursor: default; }
+  .slip-item.is-locked .s-col { filter: grayscale(.62) brightness(.95) contrast(.97); }
+  .slip-item.is-locked .s-title,
+  .slip-item.is-locked .s-author,
+  .slip-item.is-locked .s-meta,
+  .slip-item.is-locked .s-seal-label { color: #5d5448; text-shadow: 0 0 5px rgba(245,240,230,.4); }
+  .slip-item.is-locked .ink-bloom { display: none; }
+  /* ---------- 藏卷查看层：单击印章回看历史最佳的结算诗文图（泠-106） ---------- */
+  #slip-view {
+    position: absolute; inset: 0; z-index: 45; background: rgba(30,26,20,.88);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    opacity: 0; visibility: hidden; transition: opacity .3s ease;
+  }
+  #slip-view.is-open { opacity: 1; visibility: visible; }
+  #slip-view .sv-title { font-family: var(--font-brush); font-size: 44px; color: #EDE7D9; letter-spacing: .22em; }
+  #slip-view img { display: block; max-height: 760px; border: 1px solid rgba(237,231,217,.28); box-shadow: 0 18px 60px rgba(10,8,5,.6); }
+  #slip-view .sv-tip { font-size: 15px; color: rgba(237,231,217,.55); letter-spacing: .16em; }
+
+  /* 调律（泠-113）：技术校准项收进右下角，默认折叠，不抢画面。
+     仅在点击「调律」时展开一层浅墨面板；选关幕默认干净。 */
+  .tune-fold {
+    position: absolute; right: 96px; bottom: 66px; z-index: 12;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+  }
+  .tune-toggle {
+    font-family: var(--font-brush); font-size: 16px; letter-spacing: .18em;
+    color: var(--dan); background: none; border: none; padding: 2px 4px;
+    opacity: .55; transition: opacity .3s ease;
+  }
+  .tune-toggle:hover, .tune-toggle[aria-expanded="true"] { opacity: 1; color: var(--jiao); }
+  .tune-panel {
+    width: 560px; padding: 20px 24px 12px;
+    background: rgba(245,240,230,.94); border: 1px solid rgba(38,34,28,.14);
+    box-shadow: 0 8px 30px rgba(38,34,28,.16);
+  }
+  .tune-row { display: flex; align-items: center; gap: 18px; margin-bottom: 16px; }
+  .tune-row label { width: 110px; font-size: 16px; color: var(--nong); letter-spacing: .08em; }
+  /* 泠-134 水墨操作杆：调音面板同款——整条笔触不缩放，未调部分纸色擦除成部分透明（--pct 只定擦除起点） */
+  .tune-row input[type=range] {
+    -webkit-appearance: none; appearance: none; flex: 1 1 auto; min-width: 0;
+    width: auto; height: 28px; background: transparent; cursor: pointer;
+  }
+  .tune-row input[type=range]::-webkit-slider-runnable-track {
+    height: 24px;
+    background:
+      linear-gradient(to right,
+        rgba(226,217,198,0) 0, rgba(226,217,198,0) calc(var(--pct, 50%) - 1.5%),
+        rgba(226,217,198,.82) calc(var(--pct, 50%) + 1.5%), rgba(226,217,198,.82) 100%),
+      url("assets/ink/slider-track-ink.png") left center / 100% 100% no-repeat;
+  }
+  .tune-row input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; width: 30px; height: 30px; margin-top: -3px;
+    background: url("assets/ink/slider-bead.png") center / 100% 100% no-repeat;
+    border: none; border-radius: 0;
+    box-shadow: 0 0 0 0 rgba(38,34,28,0); transition: box-shadow .3s ease;
+  }
+  .tune-row input[type=range]:hover::-webkit-slider-thumb,
+  .tune-row input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 7px rgba(38,34,28,.15); }
+  .tune-row input[type=range]:active::-webkit-slider-thumb { box-shadow: 0 0 0 10px rgba(38,34,28,.22); }
+  .tune-row input[type=range]::-moz-range-track {
+    height: 24px;
+    background:
+      linear-gradient(to right,
+        rgba(226,217,198,0) 0, rgba(226,217,198,0) calc(var(--pct, 50%) - 1.5%),
+        rgba(226,217,198,.82) calc(var(--pct, 50%) + 1.5%), rgba(226,217,198,.82) 100%),
+      url("assets/ink/slider-track-ink.png") left center / 100% 100% no-repeat;
+  }
+  /* 泠-134：擦除交给 track 的纸色渐变，progress 透明 */
+  .tune-row input[type=range]::-moz-range-progress {
+    height: 24px; background: transparent;
+  }
+  .tune-row input[type=range]::-moz-range-thumb {
+    width: 30px; height: 30px; border: none; border-radius: 0;
+    background: url("assets/ink/slider-bead.png") center / 100% 100% no-repeat;
+    box-shadow: 0 0 0 0 rgba(38,34,28,0); transition: box-shadow .3s ease;
+  }
+  .tune-row input[type=range]:hover::-moz-range-thumb,
+  .tune-row input[type=range]:active::-moz-range-thumb { box-shadow: 0 0 0 7px rgba(38,34,28,.15); }
+  .tune-row .val { width: 92px; text-align: right; font-family: var(--font-pinyin); font-size: 17px; color: var(--jiao); }
+  #audio-note { margin-top: 6px; font-size: 13px; color: var(--nong); letter-spacing: .02em; min-height: 18px; line-height: 1.6; }
+  #act-select .foot { position: absolute; left: 96px; bottom: 72px; display: flex; gap: 22px; align-items: center; }
+
+  /* ---------- 幕二：打谱 ---------- */
+  /* 容器保持横排主轴（row-reverse = 竖排列从右起）；竖排只落在每一列上。
+     若容器也设 vertical-rl，flex 主轴会转成纵向，列会竖着叠而非横着排。 */
+  /* 泠-138：诗面成「诗笺」——静态暖白衬底 + 朱丝栏细边，竖排字放大提亮。
+     旧写法留文本：right:110px; top:92px; height:800px; gap:34px; 无背景。 */
+  #poem-face {
+    position: absolute; right: 96px; top: 88px; height: 800px;
+    display: flex; flex-direction: row-reverse; gap: 44px;
+    padding: 36px 46px 36px 34px;
+    /* 泠-138 收柔：首版 .46/.74 白得像贴纸，降到淡墨洗纸 */
+    background: linear-gradient(90deg,
+      rgba(255,252,244,0) 0%, rgba(255,252,244,.18) 62%, rgba(255,252,244,.34) 100%);
+    border-right: 1px solid rgba(176,46,35,.28);
+    box-shadow: inset -18px 0 30px -28px rgba(38,34,28,.28);
+  }
+  /* 诗文背景层：同诗文的模糊暗化副本，铺满纸面做肌理。
+     静态模糊、只随节奏变灰白→墨黑（同步 is-lit），不位移、不动画，守「对局纸面静」。 */
+  #poem-bg-sync {
+    position: absolute; right: -7vw; top: -10vh; width: 116vw; height: 124vh;
+    display: flex; flex-direction: row-reverse; gap: 5vw;
+    filter: blur(18px); opacity: .16; pointer-events: none;  /* 泠-138：.22→.16，避免诗笺区发灰 */
+    transform: scale(1.05);
+  }
+  #poem-bg-sync .poem-col {
+    writing-mode: vertical-rl; font-family: var(--font-brush);
+    font-size: 176px; line-height: 1.05; letter-spacing: .12em; color: var(--qing);
+  }
+  #poem-bg-sync .poem-zi { display: inline-block; opacity: .5; transition: opacity .6s ease, color .6s ease; }
+  #poem-bg-sync .poem-zi.is-lit { opacity: 1; color: var(--jiao); }
+  /* 泠-138：诗面字 52→62px、未点亮 .22→.3、朱丝栏与行书更可读；旧值留文本 */
+  .poem-col { writing-mode: vertical-rl; font-family: var(--font-brush); font-size: 62px; letter-spacing: .42em; color: var(--zhong); }
+  .poem-zi { display: inline-block; opacity: .3; transition: opacity .5s ease, color .5s ease, transform .5s ease; transform: translateY(-8px); }
+  .poem-zi.is-lit { opacity: 1; color: var(--jiao); transform: translateY(0); }
+  .poem-zi.is-lit.is-just { animation: zi-land .55s ease; }
+  @keyframes zi-land { 0% { transform: translateY(-26px) scale(1.16); opacity: .4; } 100% { transform: translateY(0) scale(1); opacity: 1; } }
+
+  /* 单轨几何（泠-103）：只有「一条轨迹线」+ 轨迹线上的「墨珠判定点」。
+     没有竖直判定线、没有 ±88px 三轨虚线带（那是 KD 三轨模型，用户已打回）。
+     以下均为开发端功能占位，配色 / 贴图 / 质感 / 打击视效归美术端替换。 */
+  #lane { position: absolute; left: 100px; top: 430px; width: 1280px; height: 190px; }
+  /* 泠-138：旧 1px 灰线留文本：height:1px; background:var(--qing); opacity:.5;
+     改为淡墨横痕贴图，仍是唯一的中央轨迹线、不带运动。 */
+  #lane-rule {
+    position: absolute; left: 0; right: 0; top: 50%; height: 20px; margin-top: -10px;
+    background: url("assets/ink/lane-track.png") center / 100% 100% no-repeat;
+    opacity: .92;
+  }
+  /* 墨珠判定点：轨迹线上 x=220 的一颗「墨珠」（圆心 = #lane 中心 y=95），不是竖线；
+     id 沿用 judge-line 仅为兼容美术端已有选择器，语义已改为判定点。
+     泠-148：泠-147 的 3D 蓝球不对——用户要墨黑、不定型、真液态翻涌、非简单滚动。
+     改为用户录屏那颗真实水珠逐帧改墨色：去蓝（亮度重映射墨黑→墨灰→银白）、
+     CLAHE 提亮暗部墨纹、轮廓填充保住墨核；48 帧 ping-pong（正放24+倒放24，首尾同帧）
+     sprite sheet 7680×160（48×160px），file:// 单图一次解码、切帧零请求。
+     流动只改 background-position（与卷筒帧同一手法），不叠加 filter/重排；
+     呼吸仍只动 transform/opacity、受击光晕仍在 ::after（泠-142）——三者互不干扰。
+     left:220 / 圆心 / JUDGE_X=220 判定几何零改；显示仍 96px（1.67× 超采样保细节）。 */
+  #judge-line {
+    position: absolute; left: 220px; top: 50%; width: 96px; height: 96px; margin: -48px 0 0 -48px;
+    z-index: 0;                              /* 泠-145：让待机墨晕留在本珠层内，不压住来字 */
+    border: none; border-radius: 0;
+    background: url("assets/ink/judge-bead-sheet.png") 0 0 / 4608px 96px no-repeat;
+    opacity: 1; transform-origin: 50% 50%;
+    animation: judge-breathe 3.2s ease-in-out infinite, judge-flow 4.8s steps(48) infinite;
+  }
+  /* 泠-145 待机：珠体以 3.2s 缓慢吐纳，外圈淡墨晕同周期聚散。
+     ::before 专属于待机，::after 仍只承担泠-142 受击脉冲；两者分层互不抢动画。
+     墨晕是静态径向渐变，仅动 transform/opacity，零 filter / mask / 新增 DOM。 */
+  #judge-line::before {
+    content: ''; position: absolute; inset: -26px; z-index: -1; border-radius: 50%;
+    background: radial-gradient(circle,
+      rgba(62,78,80,.24) 0%, rgba(62,78,80,.13) 38%,
+      rgba(38,34,28,.07) 57%, rgba(38,34,28,0) 74%);
+    opacity: .18; transform: scale(.86); pointer-events: none;
+    animation: judge-idle-halo 3.2s ease-in-out infinite;
+  }
+  @keyframes judge-breathe {
+    0%, 100% { transform: scale(.985); opacity: .92; }
+    50%      { transform: scale(1.055); opacity: 1; }
+  }
+  @keyframes judge-idle-halo {
+    0%, 100% { transform: scale(.86); opacity: .18; }
+    50%      { transform: scale(1.14); opacity: .42; }
+  }
+  /* 48 帧各 96px（显示）：0 → -4608px，steps(48) 每步一帧；
+     正放 24 + 倒放 24，f47=f0 首尾同帧，翻涌往返无缝。 */
+  @keyframes judge-flow {
+    from { background-position: 0 0; }
+    to   { background-position: -4608px 0; }
+  }
+  /* 泠-142 判定位受击：命中瞬间墨珠外扩一圈淡墨光晕，独立伪元素只动 transform/opacity，
+     不占用 #judge-line 本体的 breathe 动画（守单重运动铁律），环心与判定几何 x=220 恒定。
+     泠-161：命中光晕放大（2.1→2.5、加中段峰值帧），并新增 is-missed 朱砂裂墨涟漪——
+     失手时判定位炸一圈朱砂，与命中墨晕一眼可分。同一 ::after 承载两态、互斥使用（JS 切换先移除对方）。 */
+  #judge-line::after {
+    content: ''; position: absolute; inset: -10px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(38,34,28,.5) 0%, rgba(38,34,28,.22) 45%, rgba(38,34,28,0) 72%);
+    opacity: 0; transform: scale(.7); pointer-events: none;
+  }
+  #judge-line.is-struck::after { animation: judge-struck .5s ease-out; }
+  @keyframes judge-struck {
+    0%   { transform: scale(.7);  opacity: .95; }
+    18%  { transform: scale(1.25); opacity: 1; }
+    100% { transform: scale(2.5); opacity: 0; }
+  }
+  #judge-line.is-missed::after {
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(176,46,35,.62) 0%, rgba(176,46,35,.3) 40%, rgba(176,46,35,0) 70%);
+    animation: judge-miss .55s ease-out;
+  }
+  @keyframes judge-miss {
+    0%   { transform: scale(.62); opacity: 0; }
+    12%  { transform: scale(.9);  opacity: 1; }
+    100% { transform: scale(2.35); opacity: 0; }
+  }
+  #notes-layer, #fx-layer { position: absolute; inset: 0; pointer-events: none; }
+  /* 旧版纯黑圆点 .note 样式留文本（勿删），新版墨珠走 ::before，本体 transform 归开发端 */
+  /*
+  .note {
+    position: absolute; left: 0; top: 50%; width: 74px; height: 74px; margin: -37px 0 0 -37px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-kai); font-size: 42px; color: var(--paper);
+    background: var(--jiao); border-radius: 50%;
+    box-shadow: 0 0 0 6px rgba(38,34,28,.09);
+    will-change: transform, opacity;
+  }
+  */
+  /* 泠-142：note 74→100px、字 42→56px（用户要求做大）；本体中心仍是判定锚点，margin 同步 -50。
+     本体 transform 一行不动（泠-104 归中曲线真源），只改视觉尺寸。 */
+  /* 泠-181：note 上是拼音字母（n.key=py.charAt(k)，拉丁字母），原套华文行楷+700粗不搭；
+     改普通衬线斜体、去粗。句读 mark 是中文标点，另在 .is-judou 保留楷体。 */
+  .note {
+    position: absolute; left: 0; top: 50%; width: 100px; height: 100px; margin: -50px 0 0 -50px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: Georgia, "Times New Roman", Times, serif; font-style: italic; font-weight: 400;
+    font-size: 56px; color: #fffdf6;
+    background: transparent; will-change: transform, opacity;
+    /* 泠-140：实心白字——去掉旧软阴影，改一圈极淡墨晕托字，字面纯白不发灰 */
+    text-shadow: 0 0 2px rgba(255,255,255,.35), 0 1px 2px rgba(38,34,28,.4);
+  }
+  /* 三行墨珠：只贴 ::before/::after，绝不覆写 .note 的 transform（泠-104 归中曲线写在本体上） */
+  .note::before {
+    content: ''; position: absolute; inset: -6px; z-index: -1;
+    /* 泠-138：旧 border-radius:50% 留文本——它把不规则墨团裁成硬边正圆；
+       贴图自身四边透明，去掉圆裁切才显墨珠原形。
+       泠-140：note-row-* 重做水滴形（左圆头右尖尾），飞行方向朝左。 */
+    background: url(assets/ink/note-row-1.png) center / 100% 100% no-repeat;
+  }
+  .note[data-row="0"]::before { background-image: url(assets/ink/note-row-0.png); }
+  .note[data-row="2"]::before { background-image: url(assets/ink/note-row-2.png); }
+  /* 泠-141 拖尾：起点从墨珠尖尾之后起（left 68px，旧 52px 插进墨珠身体、方向读不出），
+     加浓加长拖在飞行反方向。顶/底行沿归中曲线斜向中轴（非纯水平），故拖尾按 --trail-rot
+     绕起点倾斜：顶行尾右上、底行尾右下、中行水平；角度由 render 用 KeyRows 纯函数逐帧算，
+     只写 CSS 变量给 ::after 的 rotate（静态贴图跟本体 transform 飞），本体 transform 一行不动。
+     零 filter 每帧、零新增 DOM，note 判定锚点（本体中心）不变。 */
+  .note::after {
+    content: ''; position: absolute; z-index: -2;
+    left: 94px; top: 50%; width: 150px; height: 30px; margin-top: -15px;
+    transform: rotate(var(--trail-rot, 0deg)); transform-origin: left center;
+    background: url(assets/ink/note-trail.png) left center / 100% 100% no-repeat;
+    pointer-events: none;
+  }
+  .note.is-judou::after { display: none; }   /* 句读是朱印方框，不挂水滴拖尾 */
+  .note.is-judou {
+    width: 134px; height: 134px; margin: -67px 0 0 -67px;
+    border: 2px solid var(--seal); border-radius: 2px;
+    color: var(--seal); font-size: 60px;
+    font-family: var(--font-kai); font-style: normal;  /* 泠-181：中文标点回楷体，不随字母走斜体 */
+  }
+  .note.is-judou::before { display: none; }
+  .note.is-hold::before { background-image: url(assets/ink/note-row-0.png); filter: sepia(.5) hue-rotate(-12deg) saturate(1.8); }
+  .note.is-holding::before { background-image: url(assets/ink/note-row-0.png); filter: sepia(1) hue-rotate(-20deg) saturate(2.6); }
+  .note.is-done { opacity: 0; transition: opacity .18s ease; }
+  .note.is-missed::before { background-image: url(assets/ink/note-row-2.png); opacity: .5; }
+  .note.is-missed { color: rgba(255,255,255,.7); }
+
+  /* 注音显影：字组全拼在轨道上方淡显，键序提示由它承担（泠-71） */
+  /* 泠-138：注音提作轨道上方题注——朱砂小竖界 + 稍大字；旧值 26px/.3em/--dan 留文本 */
+  #pinyin-hint {
+    position: absolute; left: 100px; top: 352px; width: 1280px;
+    padding-left: 18px; border-left: 3px solid rgba(176,46,35,.45);
+    font-family: var(--font-pinyin); font-size: 30px; color: var(--nong);
+    letter-spacing: .24em; opacity: .82;
+  }
+  /* 泠-138：页脚提示加朱砂小方印，形成题跋感；旧值 16px/--dan 留文本 */
+  #play-tip {
+    position: absolute; left: 100px; bottom: 96px;
+    font-size: 17px; color: var(--zhong); letter-spacing: .14em;
+  }
+  #play-tip::before {
+    content: ''; display: inline-block; width: 9px; height: 9px;
+    margin-right: 11px; background: var(--seal); vertical-align: 1px;
+  }
+
+  /* 溅墨 / 回吸：纯演出层，向后方（右）抛洒、空中散尽，不遮来字、不落诗面 */
+  /* 旧版 16px 圆点样式留文本：
+  .fx { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: var(--jiao); pointer-events: none; }
+  .fx.sip { background: var(--seal); width: 9px; height: 9px; }
+  */
+  .fx {
+    position: absolute; width: 72px; height: 72px; margin: -36px 0 0 -36px;
+    background: url(assets/ink/splat-back.png) center / 100% 100% no-repeat;
+    pointer-events: none;
+  }
+  .fx.splash { animation: fx-splash .62s ease-out forwards; }
+  @keyframes fx-splash {
+    0% { transform: translate(0,0) scale(.5); opacity: .85; }
+    100% { transform: translate(var(--dx), var(--dy)) scale(.15); opacity: 0; }
+  }
+  /* 泠-110 旧回吸涡旋留文本（可回退）：
+  .fx.sip { width:56px; height:56px; margin:-28px 0 0 -28px;
+    background:url(assets/ink/sip-swirl.png) center/100% 100% no-repeat; animation:fx-sip .5s ease-in forwards; }
+  @keyframes fx-sip { 0%{transform:translate(var(--dx),var(--dy)) scale(.2);opacity:0}
+    35%{opacity:.8} 100%{transform:translate(0,0) scale(1.1);opacity:0} }
+  */
+  /* 泠-142 打击墨花：命中瞬间在判定位炸开的放射状墨花，先绽后散。
+     贴图四边透明，只动 transform/opacity 的单重运动，不遮来字、不落诗面。 */
+  /* 泠-161：墨花 132→168px、绽放峰值 .95→1、时长 .46→.56s，命中反馈从「几乎看不见」提到清楚。 */
+  .fx.burst {
+    width: 168px; height: 168px; margin: -84px 0 0 -84px;
+    background: url(assets/ink/hit-burst.png) center / 100% 100% no-repeat;
+    animation: fx-burst .56s cubic-bezier(.12,.7,.3,1) forwards;
+  }
+  @keyframes fx-burst {
+    0%   { transform: scale(.22) rotate(-12deg); opacity: 0; }
+    20%  { transform: scale(1.08) rotate(0deg); opacity: 1; }
+    100% { transform: scale(1.62) rotate(6deg); opacity: 0; }
+  }
+  /* 泠-139 命中飞墨滴：从判定位向右后方扇形炸出小墨滴，空中散尽，不遮来字、不落诗面。
+     只动 transform/opacity 的单重运动，墨滴贴图四边透明。 */
+  .fx.drop {
+    width: 24px; height: 24px; margin: -12px 0 0 -12px;
+    background: url(assets/ink/ink-drop.png) center / 100% 100% no-repeat;
+    animation: fx-drop .54s cubic-bezier(.16,.72,.32,1) forwards;
+  }
+  @keyframes fx-drop {
+    0%   { transform: translate(0,0) scale(.35); opacity: 0; }
+    16%  { opacity: .98; }
+    100% { transform: translate(var(--dx), var(--dy)) scale(.8); opacity: 0; }
+  }
+
+  /* ---------- 幕三：结算 ---------- */
+  #act-result .scroll {
+    position: absolute; left: 200px; top: 150px; width: 1080px; height: 700px;
+    border: 1px solid var(--qing); background: rgba(255,255,255,.4);
+    padding: 70px 80px; display: flex; flex-direction: row-reverse; gap: 44px;
+  }
+  .result-col { writing-mode: vertical-rl; font-family: var(--font-brush); font-size: 58px; letter-spacing: .4em; color: var(--qing); }
+  .result-zi { display: inline-block; opacity: .16; transition: opacity .6s ease, color .6s ease; }
+  .result-zi.is-lit { opacity: 1; color: var(--jiao); }
+  #result-side { position: absolute; right: 120px; top: 150px; width: 460px; text-align: center; }
+  #result-badges { min-height: 46px; font-family: var(--font-kai); font-size: 26px; color: var(--gold); letter-spacing: .2em; line-height: 1.8; }
+  #result-seal {
+    margin: 34px auto; width: 190px; height: 190px; border: 6px solid var(--seal);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-brush); font-size: 68px; color: var(--seal); letter-spacing: .05em;
+    transform: rotate(-4deg); box-shadow: inset 0 0 0 3px var(--paper), inset 0 0 0 9px var(--seal);
+    /* 印泥颗粒肌理（F1，无字）；data-se 仍控字色，crash 时肌理一并隐去 */
+    background: url(assets/seal/fengya-seal-grain.png) center / 100% 100% no-repeat;
+  }
+  #result-seal.is-crash { background: none; }
+  /* 成色 = 字色（泠-104 第 2 点）：印章只刻一个品级字（上 / 中 / 下），
+     金 / 黑 / 红用字色区分，不再出现「下红」这类两字；边框仍是朱文印占位色，
+     质感 / 贴图 / 打击反馈归美术端替换。is-crash 放在最后，未成时 data-se 为空。 */
+  #result-seal[data-se="金"] { color: var(--gold); }
+  #result-seal[data-se="黑"] { color: var(--jiao); }
+  #result-seal[data-se="红"] { color: var(--seal); }
+  #result-seal.is-crash { border-color: var(--dan); color: var(--dan); box-shadow: none; }
+  #result-qiyun { min-height: 34px; font-size: 18px; color: var(--dan); letter-spacing: .12em; }
+  .qiyun-dot { display: inline-block; width: 9px; height: 9px; margin: 0 3px; border-radius: 50%; background: var(--nong); opacity: .7; }
+  #result-actions { position: absolute; left: 200px; bottom: 76px; display: flex; gap: 20px; }
+
+  /* ---------- 系统层：Esc 暂停 ---------- */
+  #pause-panel {
+    position: absolute; inset: 0; z-index: 40; background: rgba(245,240,230,.94);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+    opacity: 0; visibility: hidden; transition: opacity .35s ease;
+  }
+  #pause-panel.is-open { opacity: 1; visibility: visible; }
+  #pause-panel h2 { font-family: var(--font-brush); font-size: 58px; color: var(--jiao); letter-spacing: .2em; font-weight: 400; }
+  #pause-panel .p-tip { font-size: 16px; color: var(--dan); margin-bottom: 12px; }
+  #pause-panel .btn { min-width: 250px; }
+  #pause-panel .p-tune { margin-top: 14px; }
+
+  /* ---------- 全屏设置大页（选关幕 Esc；对局内 Esc 仍进「搁笔」，不弹此页） ----------
+   * 与园门 #settings-screen 同一形态，但只有「风雅」一栏（模式内不含全局设置，用户裁决）。
+   * 面板零过渡，显隐藏在 ink-mask-sink 峰值那一帧；只动 opacity，守单重运动铁律。 */
+  /* 〔泠-117 旧版留档〕z80 + 厚阴影 + sans-serif 正文，见后，勿删。
+  #settings-screen {
+    position: fixed; inset: 0; z-index: 80; display: flex;
+    align-items: center; justify-content: center;
+    background: rgba(20,18,14,.72);
+    opacity: 0; visibility: hidden; pointer-events: none;
+  }
+  #settings-screen.is-open { opacity: 1; visibility: visible; pointer-events: auto; }
+  #settings-sheet {
+    width: 1120px; height: 660px; display: flex;
+    background: var(--paper) url("assets/ui/settings-panel-paper.png") center / 100% 100% no-repeat;
+    border: 1px solid var(--qing);
+    box-shadow: 0 26px 90px rgba(20,18,14,.42);
+  }
+  */
+  /* 泠-117 简约水墨风：淡墨压纸 + 细线册页 + 行书标题/华文行楷正文（泠-120 字体令）。
+   * 〔泠-146 层级修正〕旧注「z80 无需改」是错的——#stage 有 transform 建层叠上下文，
+   * 但设置页 fixed 定位直接参与根层叠上下文，z80 会盖过 body 级墨幕 z70/71/72，
+   * 导致 Esc / 入园转场的墨晕被设置页挡住。现与园门页对齐改 z69 < 墨幕 z70。 */
+  #settings-screen {
+    position: fixed; inset: 0; z-index: 69; display: flex;
+    align-items: center; justify-content: center;
+    background: rgba(28,25,20,.58);
+    opacity: 0; visibility: hidden; pointer-events: none;
+  }
+  #settings-screen.is-open { opacity: 1; visibility: visible; pointer-events: auto; }
+  /* 〔泠-127 回退〕泠-125 整页飞入飞出留文本；用户澄清要改的是园门设置内部子目录，
+   * 风雅选关页只有一栏、无子目录切换，故整页开合回退到 rise 墨幕、落墨演出撤销。
+   * #settings-screen { transform: translateY(100%); }
+   * #settings-screen.is-open { transform: translateY(0); }
+   * #settings-screen.fly-in / .fly-out { animation: settings-fly-in/out ...; }
+   */
+  /* 〔泠-127 回退〕泠-125 整页落墨留文本，本页无子目录切换故不挂演出；
+   * 资产 drop-falling.png / drop-blot.png 留档不删。
+   * .set-drops { position:absolute; inset:0; z-index:5; pointer-events:none; }
+   * .set-drops .drop { background:url("assets/ink/drop-falling.png") ...; animation:set-drop ...; }
+   * .set-drops .blot { background:url("assets/ink/drop-blot.png") ...; animation:set-blot ...; }
+   */
+  /* 〔泠-123〕同园门：换回宣纸并随机截段，旧 settings-panel-paper.png 留档不删。 */
+  #settings-sheet {
+    position: relative;                      /* 泠-125：墨滴层以纸页为锚 */
+    width: 1120px; height: 660px; display: flex;
+    background: var(--paper) url("assets/paper/paper-bg.png") var(--set-paper-pos, 50% 50%) / 210% 210% no-repeat;
+    border: 1px solid transparent;  /* 泠-155 U3：设置页纸页 A 类框透明化，占位不变 */
+    box-shadow: 0 8px 32px rgba(38,34,28,.14);  /* §五-2 轻投影待审，本轮不动 */
+  }
+  #settings-nav {
+    width: 280px; flex: 0 0 280px; padding: 54px 0 40px 48px;
+    border-right: 1px solid rgba(148,139,121,.4);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  #settings-nav .sn-title {
+    font-family: var(--font-brush); font-size: 60px; color: var(--jiao);
+    letter-spacing: .18em; margin-bottom: 26px;
+  }
+  .set-tab {
+    font-family: var(--font-kai); font-size: 30px; letter-spacing: .22em;
+    color: var(--jiao); text-align: left; padding: 14px 18px;
+    border: none; background: transparent; position: relative;
+  }
+  /* 〔泠-125 旧版留档〕纯色朱线 left:-6px / 5×34 / background:var(--seal)，勿删。 */
+  .set-tab::before {
+    content: ''; position: absolute; left: -9px; top: 50%; transform: translateY(-50%);
+    width: 12px; height: 46px; pointer-events: none;
+    background: url("assets/seal/active-stroke.png") center / 100% 100% no-repeat;
+    clip-path: inset(0 0 100% 0); transition: clip-path .34s ease-in;
+  }
+  .set-tab.is-active::before {
+    clip-path: inset(0 0 0 0); transition: clip-path .40s ease-out;
+  }
+  .set-tab.is-leaving::before {
+    clip-path: inset(100% 0 0 0); transition: clip-path .34s ease-in;
+  }
+  #settings-body { flex: 1; padding: 52px 60px 40px; display: flex; flex-direction: column; }
+  #settings-body h3 {
+    font-family: var(--font-brush); font-size: 44px; color: var(--jiao);
+    letter-spacing: .2em; font-weight: 400; margin: 0 0 12px;
+  }
+  #settings-body .sp-sub { font-family: var(--font-ink); font-size: 18px; color: var(--dan); margin-bottom: 28px; letter-spacing: .08em; }
+  .settings-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 18px 4px; border-bottom: 1px solid rgba(148,139,121,.28);
+    font-family: var(--font-kai); font-size: 24px; color: var(--nong); letter-spacing: .1em;
+  }
+  .settings-row label { cursor: pointer; }
+  .settings-row input[type="range"] { width: 300px; accent-color: var(--nong); cursor: pointer; }
+  .settings-row .sp-val { font-family: var(--font-ink); color: var(--zhong); font-size: 21px; min-width: 90px; text-align: right; }
+  .set-foot {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-top: auto; padding-top: 16px; border-top: 1px solid rgba(148,139,121,.24);
+  }
+  .set-foot .set-hint { font-family: var(--font-ink); font-size: 17px; color: var(--qing); letter-spacing: .1em; }
+  .set-foot .btn { min-width: 150px; font-family: var(--font-kai); }
+
+  /* ---------- 泠-121 设置页交互美化（同园门口径：局部洇开，只动 opacity / box-shadow） ---------- */
+  #settings-nav { position: relative; }
+  #settings-nav::after {
+    content: '印'; position: absolute; left: 48px; bottom: 36px;
+    font-family: var(--font-brush); font-size: 25px; color: var(--seal);
+    border: 1px solid var(--seal); padding: 3px 7px; transform: rotate(-4deg);
+    opacity: .38; pointer-events: none;
+  }
+  .set-tab { isolation: isolate; }
+  .set-tab::after {
+    content: ''; position: absolute; right: 0; top: 50%; width: 160px; height: 46px;
+    transform: translateY(-50%); z-index: -1; pointer-events: none;
+    background: radial-gradient(ellipse at center, rgba(38,34,28,.13) 0%, rgba(38,34,28,.05) 48%, transparent 74%);
+    opacity: 0; transition: opacity .35s ease;
+  }
+  .set-tab:hover::after, .set-tab:focus-visible::after { opacity: 1; }
+  .settings-row { position: relative; transition: border-color .3s ease; }
+  .settings-row::before {
+    content: ''; position: absolute; left: -16px; top: 50%; transform: translateY(-50%);
+    width: 6px; height: 6px; border-radius: 50%; background: var(--zhong);
+    opacity: 0; transition: opacity .3s ease; pointer-events: none;
+  }
+  .settings-row:hover::before, .settings-row:focus-within::before { opacity: .55; }
+  .settings-row:hover { border-bottom-color: rgba(38,34,28,.5); }
+  .settings-row .sp-val { transition: color .3s ease; }
+  .settings-row:focus-within .sp-val { color: var(--jiao); }
+  /* 泠-134 水墨操作杆：与 index 设置页同款——整条笔触不缩放、未调部分纸色擦除成部分透明。
+   * 泠-132 旧裁切法（ink 层按 --pct 裁宽）与泠-121 旧直线渐变均留文本。 */
+  .settings-row input[type="range"] {
+    -webkit-appearance: none; appearance: none; width: 300px; height: 28px;
+    background: transparent; cursor: pointer;
+  }
+  .settings-row input[type="range"]::-webkit-slider-runnable-track {
+    height: 24px;
+    background:
+      linear-gradient(to right,
+        rgba(226,217,198,0) 0, rgba(226,217,198,0) calc(var(--pct, 50%) - 1.5%),
+        rgba(226,217,198,.82) calc(var(--pct, 50%) + 1.5%), rgba(226,217,198,.82) 100%),
+      url("assets/ink/slider-track-ink.png") left center / 100% 100% no-repeat;
+  }
+  .settings-row input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; width: 30px; height: 30px; margin-top: -3px;
+    background: url("assets/ink/slider-bead.png") center / 100% 100% no-repeat;
+    border: none; border-radius: 0;
+    box-shadow: 0 0 0 0 rgba(38,34,28,0); transition: box-shadow .3s ease;
+  }
+  .settings-row input[type="range"]:hover::-webkit-slider-thumb,
+  .settings-row input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 7px rgba(38,34,28,.15); }
+  .settings-row input[type="range"]:active::-webkit-slider-thumb { box-shadow: 0 0 0 10px rgba(38,34,28,.22); }
+  .settings-row input[type="range"]::-moz-range-track {
+    height: 24px;
+    background:
+      linear-gradient(to right,
+        rgba(226,217,198,0) 0, rgba(226,217,198,0) calc(var(--pct, 50%) - 1.5%),
+        rgba(226,217,198,.82) calc(var(--pct, 50%) + 1.5%), rgba(226,217,198,.82) 100%),
+      url("assets/ink/slider-track-ink.png") left center / 100% 100% no-repeat;
+  }
+  /* 泠-134：擦除交给 track 的纸色渐变，progress 透明 */
+  .settings-row input[type="range"]::-moz-range-progress {
+    height: 24px; background: transparent;
+  }
+  .settings-row input[type="range"]::-moz-range-thumb {
+    width: 30px; height: 30px; border: none; border-radius: 0;
+    background: url("assets/ink/slider-bead.png") center / 100% 100% no-repeat;
+    box-shadow: 0 0 0 0 rgba(38,34,28,0); transition: box-shadow .3s ease;
+  }
+  .settings-row input[type="range"]:hover::-moz-range-thumb,
+  .settings-row input[type="range"]:active::-moz-range-thumb { box-shadow: 0 0 0 7px rgba(38,34,28,.15); }
+  .set-tab:focus-visible, #settings-screen .btn:focus-visible,
+  .settings-row input[type="range"]:focus-visible { outline: 1px solid var(--seal); outline-offset: 4px; }
+  /* 泠-155 U3：设置页 A 类按钮框透明化（占位不变） */
+  #settings-screen .btn {
+    position: relative; isolation: isolate; overflow: hidden;
+    font-family: var(--font-kai); font-size: 20px; color: var(--nong);
+    background: transparent; border: 1px solid transparent; border-radius: 2px;
+    padding: 10px 26px; cursor: pointer; letter-spacing: .18em;
+    transition: color .3s ease, border-color .3s ease;
+  }
+  /* 泠-156 U4 纠正：同园门，hover 墨底由整块实心黑改 ui-ink-wash.png 淡墨刷痕贴图，
+     字不翻白；外框透明、朱砂扫线与焦点环零改。 */
+  #settings-screen .btn::before {
+    content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background: url("assets/ink/ui-ink-wash.png") center center / 100% 56% no-repeat;
+    opacity: 0; transition: opacity .3s ease;
+  }
+  #settings-screen .btn:hover { border-color: transparent; }
+  #settings-screen .btn:hover::before,
+  #settings-screen .btn:focus-visible::before { opacity: 1; }
+
+  /* ---------- 泠-127 交互反馈校准（同园门口径：墨晕收回文字下方） ---------- */
+  #settings-screen .set-tab::after {
+    left: 6px; right: auto; width: 148px; height: 38px;
+    background:
+      radial-gradient(ellipse at 38% 50%, rgba(38,34,28,.26) 0%, rgba(38,34,28,.11) 46%, transparent 76%),
+      radial-gradient(ellipse at 68% 58%, rgba(38,34,28,.11) 0%, transparent 72%);
+  }
+  /* 〔泠-125〕旧方印光晕留文本：box-shadow: 0 0 0 3px rgba(176,46,35,.14); 飞白贴图自带毛边，方印会露硬框。 */
+  #settings-screen .set-tab.is-active::before { box-shadow: none; }
+  #settings-screen .settings-row::before {
+    left: -12px; width: 8px; height: 8px; background: var(--seal); opacity: 0;
+  }
+  #settings-screen .settings-row:hover::before,
+  #settings-screen .settings-row:focus-within::before { opacity: .72; }
+  #settings-screen .settings-row:hover { border-bottom-color: rgba(38,34,28,.62); }
+  #settings-screen .settings-row:hover .sp-val { color: var(--jiao); }
+  /* 泠-132：旧规则 background:var(--seal) 会把墨珠贴图盖成纯色朱圆，留文本；hover 只洇墨晕 */
+  #settings-screen .settings-row input[type="range"]:hover::-webkit-slider-thumb,
+  #settings-screen .settings-row input[type="range"]:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 8px rgba(38,34,28,.2);
+  }
+  /* 〔泠-127 回退〕泠-123 整块淡墨切页留文本，本页无分区切页。
+   * #settings-body::after { ... opacity:0; transition: opacity .18s ease; }
+   * #settings-body.is-washing::after { opacity:1; }
+   */
+
+  /* ---------- 泠-117 入园同款三层墨幕（Esc 开合设置页用 rise） ----------
+   * 风雅页原本只有跨页接力的 #handoff-* 两层，没有园门的 ink-* 三层，
+   * 故 Esc 只能用墨压(settings-veil)。本次补同款三层，视觉与园门入园动画一致。
+   * 素材与关键帧名同园门（同版 V2/V3），只动 transform/opacity，守单重运动铁律。
+   * 设置页在本页 #stage 内（stage 无 z-index），body 级墨幕 z70/71/72 天然盖住它。 */
+  #ink-spread, #ink-solid, #ink-dissolve {
+    position: fixed; inset: 0; pointer-events: none; opacity: 0;
+  }
+  #ink-spread {
+    z-index: 71;
+    background: url('assets/transition/ink-spread-v2.png') center / contain no-repeat;
+    transform-origin: 50% 50%; will-change: transform, opacity;
+  }
+  #ink-spread.rising { animation: ink-spread-rise-v2 var(--rise-ms) linear both; }
+  @keyframes ink-spread-rise-v2 {
+    0%   { opacity: 0; transform: scale(.04); }
+    9%   { opacity: 1; }
+    22%  { transform: scale(.78); }
+    42%  { transform: scale(1.42); }
+    62%  { transform: scale(1.92); }
+    80%  { opacity: 1; transform: scale(2.34); }
+    100% { opacity: 0; transform: scale(2.60); }
+  }
+  #ink-solid {
+    z-index: 70;
+    background: url('assets/transition/ink-solid.png') center / 100% 100% no-repeat;
+    will-change: opacity;
+  }
+  #ink-solid.rising { animation: ink-mask-rise-v2 var(--rise-ms) linear both; }
+  @keyframes ink-mask-rise-v2 {
+    0%, 24% { opacity: 0; }
+    66%, 80% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+  #ink-dissolve {
+    z-index: 72;
+    background: url('assets/transition/ink-dissolve-v4.png') center / 100% 100% no-repeat;
+    transform-origin: 50% 50%; will-change: transform, opacity;
+  }
+  #ink-dissolve.rising { animation: ink-dissolve-v3 var(--rise-ms) linear both; }
+  @keyframes ink-dissolve-v3 {
+    0%, 78% { opacity: 0; transform: scale(1); }
+    80%     { opacity: 1; transform: scale(1); }
+    86%     { opacity: 1; transform: scale(1.02); }
+    100%    { opacity: 0; transform: scale(1.55); }
+  }
+
+  /* ---------- 就绪遮罩（音频确认期） ---------- */
+  #ready-veil {
+    position: absolute; inset: 0; z-index: 50; background: var(--paper);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-brush); font-size: 46px; color: var(--dan); letter-spacing: .3em;
+    opacity: 0; visibility: hidden; transition: opacity .3s ease;
+  }
+  #ready-veil.is-open { opacity: 1; visibility: visible; }
+  [hidden] { display: none !important; }
+
+  /* ---- 跨页墨幕接力（2026-12-01，园门 ↔ 风雅）----
+   * 页内 V3 转场在 location.href 时会随文档卸载；这一段在目标页首帧盖全墨，
+   * 再以同一张 ink-dissolve-v4.png 接播后半段（v3 留档）。只动 transform/opacity。
+   */
+  #handoff-solid, #handoff-dissolve {
+    position: fixed; inset: 0; pointer-events: none; opacity: 0;
+    background-color: #17140f;               /* 图片未 load 完也不露白 */
+  }
+  #handoff-solid {
+    z-index: 98; background-image: url(assets/transition/ink-solid.png);
+    background-size: 100% 100%; background-position: center; background-repeat: no-repeat;
+  }
+  #handoff-dissolve {
+    z-index: 99; background-image: url(assets/transition/ink-dissolve-v4.png);
+    background-size: 100% 100%; background-position: center; background-repeat: no-repeat;
+    transform-origin: 50% 50%; will-change: transform, opacity;
+  }
+  /* 旧值留文本：animation 300ms / 关键帧 40% 起散——实测只有"变暗再变亮"。
+   * 2026-12-01 用户反馈后延长至 620ms，与 index.html 同版。 */
+  html.ink-enter #handoff-solid { animation: handoff-solid-out 620ms linear both; }
+  html.ink-enter #handoff-dissolve { animation: handoff-dissolve-out 620ms linear both; }
+  #handoff-solid.to-index { animation: handoff-solid-in 300ms linear both; }
+  @keyframes handoff-solid-out { 0%, 26% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes handoff-dissolve-out {
+    0%, 26% { opacity: 1; transform: scale(1); }
+    42%     { opacity: 1; transform: scale(1.03); }
+    100%    { opacity: 0; transform: scale(1.62); }
+  }
+  @keyframes handoff-solid-in { 0% { opacity: 0; } 100% { opacity: 1; } }
+  /* 设置页显隐的墨前缘：借 #handoff-solid 压到 .9 峰值，18% 帧切 is-open。
+   * 与园门 ink-mask-sink 同节奏，守单重运动（只动 opacity）。 */
+  /* 泠-121 旧值留文本：animation: settings-veil 600ms linear both;（非转场主路径，随「抑」减半） */
+  #handoff-solid.settings-veil { animation: settings-veil 300ms linear both; }
+  @keyframes settings-veil { 0% { opacity: 0; } 18% { opacity: .9; } 100% { opacity: 0; } }
+
+  /* ===== 泠-142 UI 浅墨底衬：同园门，华文行楷文字垫淡墨刷痕。纯静态图、零运动。
+   * 泠-142 二改：inline 文字按自身宽度垫底，block 标题/tab 用固定像素宽刷痕，不铺满整行。 */
+  .set-tab {
+    background-image: url("assets/ink/ui-ink-wash.png");
+    background-repeat: no-repeat; background-position: 16px 62%; background-size: 150px 56%;
+  }
+  #settings-body h3 {
+    background-image: url("assets/ink/ui-ink-wash.png");
+    background-repeat: no-repeat; background-position: left 70%; background-size: 300px 58%;
+  }
+  #settings-body .sp-sub {
+    background-image: url("assets/ink/ui-ink-wash.png");
+    background-repeat: no-repeat; background-position: left center; background-size: 420px 90%;
+  }
+  .btn, .settings-row label, .settings-row .sp-val,
+  .set-foot .set-hint, .tune-row label, #pinyin-hint, #play-tip {
+    background-image: url("assets/ink/ui-ink-wash.png");
+    background-repeat: no-repeat; background-position: center center; background-size: 100% 100%;
+  }
+
+  /* ===== 泠-144 设置页 tab hover 收口（同园门）：由「另浮椭圆墨晕」改为「底图加深」。
+   * ::after 铺满本体、background 定位/尺寸与本体底图逐像素重合，hover 只动 opacity（守单重运动）。
+   * 泠-121 / 泠-127 / 泠-142 原规则留文本，本块覆盖。 */
+  #settings-screen .set-tab::after {
+    inset: 0; width: auto; height: auto; transform: none;
+    z-index: -1; pointer-events: none;
+    background: url("assets/ink/ui-ink-wash.png") 16px 62% / 150px 56% no-repeat;
+    opacity: 0; transition: opacity .35s ease;
+  }
+  #settings-screen .set-tab:hover::after,
+  #settings-screen .set-tab:focus-visible::after { opacity: 1; }
+
+  /* ===== 泠-173 选关 hover：撤大竹简贴图，改贴文字的竖刷痕 =====
+   * 用户令「风雅的选关的 hover 也改一改」。旧 .ink-bloom 是 1024×1024 整张竹简图案，
+   * 铺 270×230 压在真竹简上＝贴图叠贴图，糊成一团且盖住字，违 U4「墨底贴文本」。
+   * 改为在诗名 / 作者的字框上挂 ui-ink-wash-v.png 竖刷痕：高度随竖排字数伸缩、
+   * 宽度恒为单字宽 + 衬边，只动 opacity。JS 注入的 .ink-bloom DOM 保留但隐藏，零改 JS。 */
+  .slip-item .ink-bloom { display: none; }
+  .slip-item .s-title, .slip-item .s-author { isolation: isolate; }
+  .slip-item .s-title::after, .slip-item .s-author::after {
+    content: ''; position: absolute; inset: -8px -12px; z-index: -1; pointer-events: none;
+    /* 竹简底纹本身斑驳，纯刷痕贴图压上去几乎看不见——叠一层竖椭圆淡墨托底，
+       柔边无硬框，守「墨底贴图非实心块」；字仍在 z2 之上，不遮字。 */
+    background:
+      radial-gradient(ellipse 68% 54% at 50% 50%, rgba(38,34,28,.30) 0%, rgba(38,34,28,.12) 52%, transparent 80%),
+      url("assets/ink/ui-ink-wash-v.png") center center / 100% 100% no-repeat;
+    opacity: 0; transition: opacity .35s ease;
+  }
+  .slip-item:not(.is-invalid):not(.is-locked):hover .s-title::after,
+  .slip-item:not(.is-invalid):not(.is-locked):hover .s-author::after { opacity: .92; }
+
+  /* ===== 泠-173 设置 tab 墨底：挂文字 inline box，随字数伸缩 + 提不透明度 =====
+   * 与园门同口径（详见 index.html 本轮注释）。风雅页只有一个「风雅」tab，
+   * 同样从按钮级 ::after 改为 .tab-word 上的贴图，峰值 .92。 */
+  #settings-screen .set-tab::after { content: none; }
+  .set-tab .tab-word { position: relative; isolation: isolate; }
+  .set-tab .tab-word::after {
+    content: ''; position: absolute; inset: -6px -9px; z-index: -1; pointer-events: none;
+    background: url("assets/ink/ui-ink-wash.png") center center / 100% 100% no-repeat;
+    opacity: 0; transition: opacity .35s ease;
+  }
+  .set-tab:hover .tab-word::after,
+  .set-tab:focus-visible .tab-word::after { opacity: .92; }
+
+  /* ===== 泠-173 滑杆 thumb hover：矩形光环 → 圆形墨晕（同园门口径） ===== */
+  /* webkit / moz 伪元素拆开写：混列会让 Chromium 丢弃整条规则 */
+  .settings-row input[type="range"]::-webkit-slider-thumb,
+  .tune-row input[type="range"]::-webkit-slider-thumb { border-radius: 50%; }
+  .settings-row input[type="range"]::-moz-range-thumb,
+  .tune-row input[type="range"]::-moz-range-thumb { border-radius: 50%; }
+  #settings-screen .settings-row input[type="range"]:hover::-webkit-slider-thumb,
+  #settings-screen .settings-row input[type="range"]:focus-visible::-webkit-slider-thumb,
+  .settings-row input[type="range"]:hover::-webkit-slider-thumb,
+  .settings-row input[type="range"]:focus-visible::-webkit-slider-thumb,
+  .tune-row input[type="range"]:hover::-webkit-slider-thumb,
+  .tune-row input[type="range"]:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 7px rgba(38,34,28,.12);
+  }
+  #settings-screen .settings-row input[type="range"]:hover::-moz-range-thumb,
+  .settings-row input[type="range"]:hover::-moz-range-thumb,
+  .tune-row input[type="range"]:hover::-moz-range-thumb {
+    box-shadow: 0 0 0 7px rgba(38,34,28,.12);
+  }
+  .settings-row input[type="range"]:active::-webkit-slider-thumb,
+  .tune-row input[type="range"]:active::-webkit-slider-thumb {
+    box-shadow: 0 0 0 10px rgba(38,34,28,.18);
+  }
+  .settings-row input[type="range"]:active::-moz-range-thumb,
+  .tune-row input[type="range"]:active::-moz-range-thumb {
+    box-shadow: 0 0 0 10px rgba(38,34,28,.18);
+  }
+</style>
+</head>
+<body>
+<!-- 入园同款三层墨幕（泠-117：Esc 开合设置页时走 rise，与园门视觉一致） -->
+<div id="ink-spread"></div>
+<div id="ink-solid"></div>
+<div id="ink-dissolve"></div>
+<!-- 跨页墨幕接力层（仅带 enter=1 的首帧可见；返回园门时由 to-index 短暂盖墨） -->
+<div id="handoff-solid"></div>
+<div id="handoff-dissolve"></div>
+<div id="stage">
+  <div id="paper"></div>
+  <div id="ink-face"></div>
+
+  <!-- 幕一：选谱 -->
+  <section id="act-select" class="act is-active">
+    <div id="select-desk"></div>
+    <div class="ticket">风雅<span class="pinyin">feng ya</span></div>
+    <div class="seal-line"></div>
+    <div class="select-body">
+      <div class="scroll-wrap" id="scroll-wrap">
+        <div id="chart-list"></div>
+        <div class="roll" id="roll" title="拖动展卷"></div>
+      </div>
+      </div>
+    </div>
+    <!-- 调律：技术校准信息，收进不抢眼的角落，默认折叠（泠-113） -->
+    <div class="tune-fold" id="tune-fold">
+      <button type="button" class="tune-toggle" id="tune-toggle" aria-expanded="false">调律</button>
+      <div class="tune-panel" id="tune-panel" hidden>
+        <div class="tune-row">
+          <label>延迟校准</label>
+          <input type="range" id="calib" min="-300" max="300" step="10" value="0">
+          <span class="val" id="calib-val">0 ms</span>
+        </div>
+        <div class="tune-row">
+          <label>流速</label>
+          <input type="range" id="flow" min="0.5" max="1.5" step="0.1" value="1">
+          <span class="val" id="flow-val">1.0×</span>
+        </div>
+        <div id="audio-note"></div>
+      </div>
+    </div>
+    <div class="foot">
+      <button type="button" class="btn" id="btn-back">返回园门</button>
+      <span class="quiet">选谱入场 · Esc 返回园门</span>
+    </div>
+  </section>
+
+  <!-- 幕二：打谱（局内零 HUD） -->
+  <section id="act-play" class="act">
+    <div id="poem-bg-sync"></div>
+    <div id="poem-face"></div>
+    <div id="pinyin-hint"></div>
+    <div id="lane">
+      <div id="lane-rule"></div>
+      <div id="judge-line"></div>
+      <div id="notes-layer"></div>
+      <div id="fx-layer"></div>
+    </div>
+    <div id="play-tip">按字母合律 · 句末按住韵脚 · 空格应句读 · Esc 暂停</div>
+  </section>
+
+  <!-- 幕三：结算 -->
+  <section id="act-result" class="act">
+    <div class="scroll" id="result-scroll"></div>
+    <div id="result-side">
+      <div id="result-badges"></div>
+      <div id="result-seal"></div>
+      <div id="result-qiyun"></div>
+    </div>
+    <div id="result-actions">
+      <button type="button" class="btn" id="btn-save">保存 PNG</button>
+      <button type="button" class="btn" id="btn-again">再谱一局</button>
+      <button type="button" class="btn" id="btn-home">返回园门</button>
+    </div>
+  </section>
+
+  <!-- 对局「搁笔」面板：只留 续笔 / 重铺 / 归园 三事（用户裁决），措辞文雅；
+       旧四键 + 延迟校准滑块留文本，勿删（校准已移至选关幕全屏设置）。 -->
+  <div id="pause-panel">
+    <h2>搁笔</h2>
+    <div class="p-tip">Esc 续笔 · 时钟与曲同停同起</div>
+    <button type="button" class="btn" id="p-resume">续笔</button>
+    <button type="button" class="btn" id="p-restart">重铺此谱</button>
+    <button type="button" class="btn" id="p-home">归园</button>
+    <!--
+    <button class="btn" id="p-resume">继续</button>
+    <button class="btn" id="p-restart">重开此谱</button>
+    <button class="btn" id="p-home">返回园门</button>
+    <div class="p-tune tune-row">
+      <label>延迟校准</label>
+      <input type="range" id="calib2" min="-300" max="300" step="10" value="0">
+      <span class="val" id="calib2-val">0 ms</span>
+    </div>
+    -->
+  </div>
+
+  <!-- 选关幕全屏设置（风雅专属，不含全局；与园门设置同形态） -->
+  <div id="settings-screen" role="dialog" aria-label="风雅设置">
+    <div id="settings-sheet">
+      <nav id="settings-nav">
+        <div class="sn-title">设</div>
+        <button type="button" class="set-tab is-active"><span class="tab-word">风雅</span></button>
+      </nav>
+      <div id="settings-body">
+        <h3>风雅</h3>
+        <div class="sp-sub">打谱专属 · 落键分界 lingmo.fengya.*</div>
+        <div class="settings-row">
+          <label for="set-flow">流速</label>
+          <input type="range" id="set-flow" min="0.5" max="1.5" step="0.1">
+          <span class="sp-val" id="set-flow-val">1.0×</span>
+        </div>
+        <div class="settings-row">
+          <label for="set-calib">延迟校准</label>
+          <input type="range" id="set-calib" min="-300" max="300" step="10">
+          <span class="sp-val" id="set-calib-val">0 ms</span>
+        </div>
+        <div class="set-foot">
+          <span class="set-hint">与局内同数值 · Esc 收起此卷</span>
+          <button type="button" class="btn" id="set-close">收卷</button>
+        </div>
+      </div>
+      <!-- 〔泠-127 回退〕泠-125 整页落墨层留文本；本页无子目录切换，不挂演出。
+      <div class="set-drops" aria-hidden="true">
+        <i class="drop d1"></i><i class="drop d2"></i><i class="drop d3"></i>
+        <i class="blot b1"></i><i class="blot b2"></i><i class="blot b3"></i>
+      </div>
+      -->
+    </div>
+  </div>
+
+  <div id="ready-veil">铺纸…</div>
+
+  <!-- 藏卷查看层：单击竹简上的藏卷印章，回看该谱历史最佳的结算诗文图（泠-106） -->
+  <div id="slip-view">
+    <div class="sv-title">藏卷 · <span id="sv-name"></span></div>
+    <img id="sv-img" alt="结算诗文">
+    <div class="sv-tip">Esc 或点击空白处收回</div>
+  </div>
+
+  <canvas id="export-canvas" width="1200" height="820" hidden></canvas>
+</div>
+
+<!-- 脚本清单 = 唯一顺序真源（泠-63.3）：engine 七槽位 → data/* → 页面脚本 -->
+<script src="engine/lingmo.js"></script>
+<script src="engine/config.js"></script>
+<script src="engine/storage.js"></script>
+<script src="engine/judge.js"></script>
+<script src="engine/audio.js"></script>
+<script src="engine/clock.js"></script>
+<script src="engine/input.js"></script>
+<script src="data/poem-jingyesi.js"></script>
+<script src="data/validator.js"></script>
+<!-- 键盘三行位置纯函数（美术端接口）：依赖 config.finals.lanes，须在 fengya.js 之前 -->
+<script src="data/keyrows.js"></script>
+<script src="fengya.js"></script>
+</body>
+</html>

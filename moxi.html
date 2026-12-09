@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>研墨 · 文房 | 泠墨</title>
+<script>
+/* 跨页墨幕接力：带 enter=1 打开时，首帧即盖全墨，随后接播退场（同 index/fengya/feibai/tuiqiao）。 */
+if (/[?&]enter=1(?:&|$)/.test(location.search)) document.documentElement.className += ' ink-enter';
+</script>
+<style>
+  @font-face {
+    font-family: "Zhi Mang Xing";
+    src: url("assets/fonts/ZhiMangXing-Regular.ttf") format("truetype");
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "LXGW Pinyin";
+    src: url("assets/fonts/LXGWWenKai-pinyin.woff2") format("woff2");
+    font-display: swap;
+  }
+  :root {
+    --paper: #F5F0E6;
+    --jiao: #26221C;
+    --nong: #433D33;
+    --zhong: #665E4F;
+    --dan: #948B79;
+    --qing: #B3AA97;
+    --seal: #B02E23;
+    --gold: #C9A34E;
+    --font-xingkai: "华文行楷", "STXingkai", "STXingkai SC", "Xingkai SC", "Zhi Mang Xing", serif;
+    --font-brush: "Zhi Mang Xing", var(--font-xingkai);
+    --font-kai: var(--font-xingkai);
+    --font-ink: "LXGW WenKai", "霞鹜文楷", var(--font-xingkai);
+    --font-ui: var(--font-xingkai);
+    --font-pinyin: "LXGW Pinyin", var(--font-xingkai);
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100%; height:100%; overflow:hidden; background:#221F1A; }
+  body { font-family:var(--font-ui); -webkit-user-select:none; user-select:none; }
+
+  #stage {
+    position:absolute; left:50%; top:50%;
+    width:1920px; height:1080px;
+    transform:translate(-50%,-50%) scale(1); transform-origin:center center;
+    background:var(--paper) url(assets/paper/paper-bg.png) center/cover no-repeat;
+    overflow:hidden;
+  }
+  #stage::before {
+    content:''; position:absolute; inset:0; pointer-events:none;
+    background:linear-gradient(180deg, rgba(245,240,230,.62), rgba(245,240,230,.36));
+  }
+
+  #topbar {
+    position:absolute; left:48px; right:48px; top:24px; height:76px;
+    display:flex; align-items:flex-end; gap:24px; z-index:3;
+    border-bottom:1px solid rgba(102,94,79,.32);
+  }
+  .brand { display:flex; align-items:baseline; gap:18px; flex:1; }
+  .brand h1 { font-family:var(--font-brush); font-size:54px; font-weight:400; color:var(--jiao); line-height:1; }
+  .brand .sub { font-size:19px; color:var(--zhong); letter-spacing:2px; }
+  .brand .sub b { color:var(--seal); font-weight:400; }
+  #save-state { font-size:16px; color:var(--dan); min-width:110px; text-align:right; }
+  #save-state.dirty { color:var(--seal); }
+
+  /* 泠-168 维度二/四：按钮补键盘焦点环 + hover 贴图墨底（ui-ink-wash.png，守"墨底是贴图非实心块"红线），
+     hover 朱砂边框/字色保留；过渡补齐 border-color/color 并 .18s→.25s 与主页面节奏统一。
+     position/isolation/overflow 仅为伪元素建定位与裁切上下文，不改 padding/尺寸/布局。 */
+  button, .btn {
+    position:relative; isolation:isolate; overflow:hidden;
+    font-family:var(--font-ui); font-size:17px; color:var(--nong);
+    background:rgba(255,253,247,.62); border:1px solid rgba(102,94,79,.48);
+    border-radius:2px; padding:7px 15px; cursor:pointer;
+    transition:opacity .25s ease, background-color .25s ease, border-color .25s ease, color .25s ease;
+  }
+  button::before, .btn::before {
+    content:''; position:absolute; inset:0; z-index:-1; pointer-events:none;
+    background:url("assets/ink/ui-ink-wash.png") center center / 100% 60% no-repeat;
+    opacity:0; transition:opacity .25s ease;
+  }
+  button:hover::before, .btn:hover::before,
+  button:focus-visible::before, .btn:focus-visible::before { opacity:1; }
+  button:hover, .btn:hover { border-color:var(--seal); color:var(--seal); }
+  button:focus-visible, .btn:focus-visible { outline:1px solid var(--seal); outline-offset:3px; }
+  button:disabled { opacity:.42; cursor:default; }
+  button:disabled::before { opacity:0; }
+  button.primary { border-color:var(--seal); color:var(--seal); }
+  button.on { background:rgba(176,46,35,.14); border-color:var(--seal); color:var(--seal); }
+  button.tiny { font-size:15px; padding:3px 9px; }
+  .top-actions { display:flex; gap:10px; align-items:center; }
+
+  #workspace { position:absolute; left:48px; right:48px; top:116px; bottom:96px; display:flex; gap:18px; z-index:2; }
+  /* 泠-168 维度三：UI 面板可见边框按规范 U3 透明化（保留 1px 占位、不改尺寸/布局），
+     靠半透明纸底 + 轻投影 + 标题朱线分组；active 朱框 / 锚点 / 印章等语义符号不动。 */
+  .panel {
+    background:rgba(255,253,247,.60); border:1px solid transparent;
+    box-shadow:0 2px 14px rgba(38,34,28,.06); position:relative;
+  }
+  .panel > h2 {
+    font-family:var(--font-xingkai); font-weight:400; font-size:22px; color:var(--jiao);
+    padding:9px 14px 7px; border-bottom:1px solid rgba(176,46,35,.24); letter-spacing:2px;
+  }
+  .panel > h2 small { font-size:15px; color:var(--dan); letter-spacing:0; margin-left:8px; }
+  #left-panel { width:370px; flex:none; display:flex; flex-direction:column; }
+  #center-panel { flex:1; min-width:0; display:flex; flex-direction:column; }
+  #right-panel { width:390px; flex:none; display:flex; flex-direction:column; }
+
+  .field { padding:9px 14px 4px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .field label { font-size:15px; color:var(--zhong); }
+  .field input[type=text], .field input[type=number], .field input[type=file], .modal textarea {
+    font-family:var(--font-ink); font-size:16px; color:var(--jiao);
+    background:rgba(255,255,255,.52); border:1px solid rgba(102,94,79,.38); border-radius:2px;
+    padding:5px 7px; outline:none;
+  }
+  .field input:focus { border-color:var(--seal); background:rgba(255,255,255,.78); }
+  .field input[type=file] { font-size:15px; max-width:220px; }
+  .hintline { width:100%; font-size:15px; color:var(--dan); line-height:1.45; padding-top:2px; }
+  .row-btns { display:flex; gap:8px; padding:6px 14px 10px; }
+  .row-btns button { flex:1; }
+
+  /* 泠-187：多字关卡——左面板顶部字序列，点选切字，+ 加字 / × 删字 */
+  #char-bar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:7px 10px; border-bottom:1px solid rgba(102,94,79,.22); }
+  #char-bar .cb-label { font-size:15px; color:var(--zhong); flex:none; }
+  #char-bar button { font-size:15px; padding:2px 8px; }
+  #char-list { display:flex; gap:5px; flex-wrap:wrap; flex:1; min-width:0; }
+  .char-chip {
+    font-family:var(--font-xingkai); font-size:21px; color:var(--jiao); line-height:1;
+    min-width:34px; padding:4px 6px; border:1px solid transparent; cursor:pointer; text-align:center;
+  }
+  .char-chip:hover { background:rgba(176,46,35,.05); }
+  .char-chip.active { border-color:var(--seal); background:rgba(176,46,35,.1); }
+  .char-chip .cn { font-family:var(--font-ui); font-size:13px; color:var(--dan); margin-left:3px; }
+  #stroke-list { flex:1; overflow-y:auto; padding:6px 10px 12px; }
+  #stroke-list::-webkit-scrollbar, #issue-list::-webkit-scrollbar { width:7px; }
+  #stroke-list::-webkit-scrollbar-thumb, #issue-list::-webkit-scrollbar-thumb { background:rgba(102,94,79,.35); }
+  .stroke-row {
+    display:flex; align-items:center; gap:7px; padding:5px 7px; margin-bottom:4px;
+    border:1px solid transparent; cursor:pointer;
+  }
+  .stroke-row:hover { background:rgba(176,46,35,.05); }
+  .stroke-row.active { border-color:var(--seal); background:rgba(176,46,35,.09); }
+  .stroke-row .ord { width:30px; flex:none; font-size:14px; color:var(--seal); text-align:center; }
+  .stroke-row .nm { flex:1; font-family:var(--font-xingkai); font-size:20px; color:var(--jiao); }
+  .stroke-row .cnt { font-size:15px; color:var(--dan); flex:none; }
+  .stroke-row .mini { font-size:15px; padding:2px 6px; }
+
+  #paper-tools { display:flex; align-items:center; gap:9px; padding:8px 12px; border-bottom:1px solid rgba(102,94,79,.22); flex:none; }
+  #paper-tools .sp { flex:1; }
+  #paper-tools label { font-size:15px; color:var(--zhong); }
+  #paper-tools input[type=range] { width:90px; accent-color:var(--seal); }
+  #paper-wrap { position:relative; flex:1; min-height:0; display:flex; align-items:center; justify-content:center; }
+  #paper { width:100%; height:100%; display:block; cursor:crosshair; touch-action:none; }
+  #paper.select-mode { cursor:default; }
+  .guide-line { stroke:rgba(102,94,79,.16); stroke-width:1; }
+  .guide-diag { stroke:rgba(176,46,35,.13); stroke-width:1; stroke-dasharray:7 9; }
+  /* 泠-183：稿面笔画是一条连续笔锋墨形（fill 闭合轮廓，两端收锋 / 顿笔微涨），
+     速度由段时长推导，无四档硬边、不写回字形稿；透明命中层只管点选/右键，锚点固定小圈。 */
+  .ink-shape { stroke:none; opacity:.9; }
+  .ink-stroke.is-current .ink-shape { fill:var(--seal); opacity:.8; }
+  .ink-stroke.is-bad .ink-shape { fill:var(--seal); opacity:.5; }
+  .stroke-path { fill:none; stroke:transparent; stroke-width:30; stroke-linecap:round; pointer-events:stroke; cursor:pointer; }
+  .anchor-dot { fill:rgba(255,253,247,.94); stroke:rgba(38,34,28,.65); stroke-width:1.5; cursor:grab; }
+  .anchor-dot.sel { fill:rgba(176,46,35,.28); stroke:var(--seal); stroke-width:2; }
+  .anchor-dot.start { stroke:var(--seal); }
+  .draft-line { stroke:none; opacity:.82; }
+  #slot-rail {
+    flex:none; height:38px; margin:4px 12px 0; position:relative;
+    border-top:1px solid rgba(102,94,79,.28); border-bottom:1px solid rgba(102,94,79,.18);
+  }
+  #slot-rail .tick { position:absolute; top:0; bottom:0; width:1px; background:rgba(102,94,79,.18); }
+  #slot-rail .slot-mark {
+    position:absolute; top:9px; width:12px; height:12px; margin-left:-6px;
+    background:var(--seal); transform:rotate(45deg); cursor:pointer; opacity:.85;
+  }
+  #slot-rail .slot-mark.sel { outline:2px solid rgba(176,46,35,.35); }
+  #slot-rail .rail-label { position:absolute; right:4px; top:10px; font-size:14px; color:var(--dan); }
+  #paper-tip { flex:none; font-size:15px; color:var(--dan); padding:6px 12px 8px; line-height:1.5; }
+  #paper-tip kbd { font-family:var(--font-ui); color:var(--seal); }
+
+  #prop-box { flex:none; max-height:58%; overflow-y:auto; padding:10px 14px 12px; border-bottom:1px solid rgba(102,94,79,.22); }
+  #prop-box::-webkit-scrollbar { width:7px; }
+  #prop-box::-webkit-scrollbar-thumb { background:rgba(102,94,79,.35); }
+  #prop-box .none { font-size:16px; color:var(--dan); padding:16px 0; }
+  .prop-grid { display:grid; grid-template-columns:58px 1fr 58px 1fr; gap:7px 8px; align-items:center; }
+  .prop-grid label { font-size:15px; color:var(--zhong); }
+  .prop-grid input, .prop-grid select { font-family:var(--font-pinyin); font-size:15px; color:var(--jiao);
+    background:rgba(255,255,255,.6); border:1px solid rgba(102,94,79,.38); padding:3px 5px; outline:none; width:100%; }
+  .prop-grid input:focus, .prop-grid select:focus { border-color:var(--seal); }
+  .prop-title { font-size:15px; color:var(--seal); margin:10px 0 5px; letter-spacing:1px; }
+  .mini-row { display:flex; align-items:center; gap:6px; margin-bottom:5px; font-size:14px; color:var(--zhong); }
+  .mini-row input { font-family:var(--font-pinyin); font-size:15px; border:1px solid rgba(102,94,79,.35);
+    background:rgba(255,255,255,.6); padding:2px 4px; width:72px; outline:none; }
+  .mini-row .tag { width:48px; flex:none; }
+  .mini-row button { font-size:15px; padding:2px 7px; }
+  #prop-actions { display:flex; gap:8px; margin-top:9px; flex-wrap:wrap; }
+  #prop-actions button { flex:1; min-width:88px; }
+  #issue-head { padding:8px 14px 4px; font-size:16px; color:var(--zhong); }
+  #issue-head b { color:var(--seal); font-weight:400; }
+  #issue-list { flex:1; overflow-y:auto; padding:2px 12px 12px; font-size:15px; }
+  .issue { border-left:3px solid var(--seal); background:rgba(176,46,35,.06); padding:6px 8px; margin-bottom:5px; cursor:pointer; color:var(--nong); }
+  .issue:hover { background:rgba(176,46,35,.13); }
+  .issue .code { color:var(--seal); margin-right:6px; }
+  .ok-line { color:var(--zhong); padding:12px 8px; }
+
+  #bottombar {
+    position:absolute; left:48px; right:48px; bottom:18px; height:64px; z-index:3;
+    display:flex; align-items:center; gap:12px; padding:0 14px;
+    background:rgba(255,253,247,.66); border:1px solid rgba(102,94,79,.34);
+  }
+  #bottombar .sep { width:1px; height:32px; background:rgba(102,94,79,.28); margin:0 4px; }
+  #bottombar label { font-size:15px; color:var(--zhong); }
+  #bottombar input[type=number] { font-family:var(--font-pinyin); font-size:16px; color:var(--jiao);
+    background:rgba(255,255,255,.6); border:1px solid rgba(102,94,79,.38); padding:4px 6px; width:90px; outline:none; }
+  #stat, #time-stat { font-family:var(--font-pinyin); font-size:17px; color:var(--jiao); }
+  .spacer { flex:1; }
+
+  .modal {
+    position:absolute; inset:0; z-index:20; display:none;
+    background:rgba(34,31,26,.54); align-items:center; justify-content:center;
+  }
+  .modal.open { display:flex; }
+  .modal .sheet {
+    width:960px; max-height:80%; background:var(--paper);
+    border:1px solid var(--seal); padding:22px 24px; display:flex; flex-direction:column; gap:12px;
+    box-shadow:0 12px 48px rgba(0,0,0,.3);
+  }
+  .modal h3 { font-family:var(--font-brush); font-size:32px; font-weight:400; color:var(--jiao); }
+  .modal textarea { flex:1; min-height:320px; font-family:monospace; font-size:14px; line-height:1.5; resize:none; }
+  .modal .foot { display:flex; gap:10px; justify-content:flex-end; }
+  #toast {
+    position:absolute; left:50%; bottom:100px; transform:translateX(-50%) translateY(10px);
+    background:rgba(38,34,28,.92); color:#F5F0E6; font-size:17px; padding:9px 20px;
+    z-index:30; opacity:0; pointer-events:none; transition:opacity .2s, transform .2s;
+  }
+  #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+
+  #handoff-solid, #handoff-dissolve {
+    position:fixed; inset:0; pointer-events:none; opacity:0; background-color:#17140f;
+  }
+  #handoff-solid {
+    z-index:98; background-image:url(assets/transition/ink-solid.png);
+    background-size:100% 100%; background-position:center; background-repeat:no-repeat;
+  }
+  #handoff-dissolve {
+    z-index:99; background-image:url(assets/transition/ink-dissolve-v4.png);
+    background-size:100% 100%; background-position:center; background-repeat:no-repeat;
+    transform-origin:50% 50%; will-change:transform, opacity;
+  }
+  html.ink-enter #handoff-solid { animation:handoff-solid-out 620ms linear both; }
+  html.ink-enter #handoff-dissolve { animation:handoff-dissolve-out 620ms linear both; }
+  #handoff-solid.to-index { animation:handoff-solid-in 300ms linear both; }
+  @keyframes handoff-solid-out { 0%,26% { opacity:1; } 100% { opacity:0; } }
+  @keyframes handoff-dissolve-out {
+    0%,26% { opacity:1; transform:scale(1); }
+    42% { opacity:1; transform:scale(1.03); }
+    100% { opacity:0; transform:scale(1.62); }
+  }
+  @keyframes handoff-solid-in { 0% { opacity:0; } 100% { opacity:1; } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="topbar">
+    <div class="brand"><h1>研墨</h1><span class="sub">文房 · 飞白手写稿　<b>字从笔出，拍由人定</b></span></div>
+    <span id="save-state">未改动</span>
+    <div class="top-actions">
+      <button id="btn-import">导入</button>
+      <button id="btn-export">导出</button>
+      <button id="btn-trial">试写</button>
+      <button id="btn-push" class="primary">推送关卡</button>
+      <button id="btn-home">归园</button>
+    </div>
+  </div>
+
+  <div id="workspace">
+    <section class="panel" id="left-panel">
+      <h2>字 · 笔 <small>多字关卡 · 逐字笔序</small></h2>
+      <div id="char-bar">
+        <span class="cb-label">帖中字</span>
+        <div id="char-list"></div>
+        <button id="btn-char-add" title="在末尾加一字">＋字</button>
+        <button id="btn-char-del" title="删当前字">−字</button>
+      </div>
+      <div class="field">
+        <label for="meta-zi">字</label><input id="meta-zi" type="text" maxlength="2" style="width:58px;">
+        <label for="meta-id">稿号</label><input id="meta-id" type="text" style="width:100px;">
+        <label for="meta-bpm">拍</label><input id="meta-bpm" type="number" min="30" max="240" style="width:62px;">
+      </div>
+      <div class="field">
+        <label for="meta-song">曲</label><input id="meta-song" type="text" style="width:140px;">
+        <label for="meta-songname">曲名</label><input id="meta-songname" type="text" style="width:104px;">
+      </div>
+      <div class="row-btns">
+        <button id="btn-add">新笔</button>
+        <button id="btn-reset">复位永字</button>
+      </div>
+      <div class="field">
+        <label for="guide-file">垫图（本地，不导出）</label>
+        <input id="guide-file" type="file" accept="image/*">
+        <div class="hintline">公版高清扫描为宜；目标字高 ≥ 对局渲染字高 3 倍方可开「摹」，版权自理。</div>
+      </div>
+      <div id="stroke-list"></div>
+    </section>
+
+    <section class="panel" id="center-panel">
+      <h2>纸面 <small>1000 × 780 · 与飞白对局同尺度</small></h2>
+      <div id="paper-tools">
+        <button id="mode-pen" class="on">描笔</button>
+        <button id="mode-select">选锚</button>
+        <button id="btn-grid" class="tiny">米字格</button>
+        <button id="btn-guide-clear" class="tiny">清底图</button>
+        <div class="sp"></div>
+        <label for="guide-op">底图</label><input id="guide-op" type="range" min="0" max="100" value="35">
+      </div>
+      <div id="paper-wrap"><svg id="paper" viewBox="0 0 1000 780" preserveAspectRatio="xMidYMid meet"></svg></div>
+      <div id="slot-rail"></div>
+      <div id="paper-tip"><kbd>描笔</kbd> 拖动落一笔，慢按浓粗 / 快提细枯　<kbd>选锚</kbd> 点锚拖动，路径随之移动　<kbd>右键</kbd> 删笔　<kbd>←→</kbd> 切笔　<kbd>Ctrl+Z</kbd> 撤销</div>
+    </section>
+
+    <section class="panel" id="right-panel">
+      <h2>校勘 <small>随改随算，错处即改</small></h2>
+      <div id="prop-box"><div class="none">未选中笔画 — 点左侧笔画或直接在纸面描一笔。</div></div>
+      <div id="issue-head">校验清单 <b id="issue-count">0</b> 处</div>
+      <div id="issue-list"></div>
+    </section>
+  </div>
+
+  <div id="bottombar">
+    <div id="stat">笔 0 · 锚 0 · 槽 0</div>
+    <div class="sep"></div>
+    <div id="time-stat">— ms</div>
+    <div class="spacer"></div>
+    <label for="slot-t">掭墨槽 t</label><input id="slot-t" type="number" min="0" step="100">
+    <button id="btn-slot-add" class="tiny">加槽</button>
+    <button id="btn-slot-del" class="tiny">删槽</button>
+    <div class="sep"></div>
+    <span id="trial-state" style="font-size:14px;color:var(--dan);">未试写</span>
+  </div>
+
+  <div class="modal" id="io-modal">
+    <div class="sheet">
+      <h3 id="io-title">导出字形稿</h3>
+      <div id="io-note" style="font-size:15px;color:var(--zhong);"></div>
+      <textarea id="io-text" spellcheck="false"></textarea>
+      <div class="foot">
+        <input id="io-file" type="file" accept=".json,.js,.txt" style="margin-right:auto;font-size:15px;">
+        <button id="io-copy">复制全文</button>
+        <button id="io-download">下载文件</button>
+        <button id="io-apply" class="primary">导入这段</button>
+        <button id="io-close">关闭</button>
+      </div>
+    </div>
+  </div>
+  <div id="toast"></div>
+</div>
+<div id="handoff-solid"></div>
+<div id="handoff-dissolve"></div>
+
+<!-- 脚本清单 = 唯一顺序真源（泠-63.3）：engine 七件 → data/* → 页面脚本 -->
+<script src="engine/lingmo.js"></script>
+<script src="engine/config.js"></script>
+<script src="engine/storage.js"></script>
+<script src="engine/judge.js"></script>
+<script src="engine/audio.js"></script>
+<script src="engine/clock.js"></script>
+<script src="engine/input.js"></script>
+<script src="data/glyph-yong.js"></script>
+<script src="data/validator.js"></script>
+<script src="data/moxi-core.js"></script>
+<script src="moxi.js"></script>
+</body>
+</html>

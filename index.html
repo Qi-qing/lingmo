@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<!-- 泠墨 · index.html —— 园门：一页两幕单页应用（泠-70 / 泠-76）
+     v0.1a 形态：幕一标题 + 幕二目录，不拆两文件；纸底与墨晕层两幕共用（墨晕连续不切页）。
+     脚本清单 = 唯一顺序真源（泠-63）：engine 七件 → data/*（本版暂无文件）→ 页面脚本 index.js。
+     纯 file://：零 fetch / 零 XHR / 零外链 / 零构建；assets 缺货以程序纹理与字体渲染占位（泠-80）。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>泠墨 · lingmò</title>
+<script>
+/* 跨页墨幕接力（2026-12-01）：带 enter=1 打开时，首帧即盖全墨，随后接播退场。 */
+if (/[?&]enter=1(?:&|$)/.test(location.search)) document.documentElement.className += ' ink-enter';
+</script>
+<style>
+  /* 内置书法字体：志莽行书（Zhi Mang Xing，OFL 开源可商用，assets/fonts/）。
+     用户拍板：马善政毛笔楷笔锋凌厉张扬不合气质，弃用（2026-11-30）。
+     file:// 本地 @font-face，零外链（泠-63）。 */
+  @font-face {
+    font-family: "Zhi Mang Xing";
+    src: url("assets/fonts/ZhiMangXing-Regular.ttf") format("truetype");
+    font-display: swap;
+  }
+  /* 拼音专用：霞鹜文楷子集（仅 lingmò 等字形，3.4KB，OFL 可商用）。
+   * 用户 2026-11-30 指令：拼音比书法体柔和；file:// 本地 woff2，零外链。 */
+  @font-face {
+    font-family: "LXGW Pinyin";
+    src: url("assets/fonts/LXGWWenKai-pinyin.woff2") format("woff2");
+    font-display: swap;
+  }
+  /* 色值由 index.js 从 Lingmo.Config.ui.palette 同步写入 CSS 变量（唯一真源在 config.js，泠-81）。
+     此处给等价静态兜底，防脚本未跑时闪白；全画面无纯黑纯白。 */
+  :root {
+    --paper: #F5F0E6;
+    --jiao: #26221C; --nong: #433D33; --zhong: #665E4F;
+    --dan: #948B79; --qing: #B3AA97; --seal: #B02E23; --gold: #C9A34E;
+    --ink-title: #26221C;
+    --rise-ms: 1000ms; --sink-ms: 600ms; --hover-ms: 400ms;
+    --bloom-ms: 300ms; --wash-min: .95; --wash-max: 1.08;  /* 由 index.js 按 config.ui 覆写 */
+    /* 〔泠-120〕用户令：所有楷体字改华文行楷。旧值留文本：
+     *   --font-kai: "KaiTi", "STKaiti", "楷体", "SimSun", serif;（泠-117 补的系统楷体栈）
+     * 行书大字仍走 --font-brush，功能微字仍走 --font-ui，二者分工不变。
+     * 华文行楷为系统字体；公网无该字体时回退内置志莽行书，不裂版。 */
+    --font-xingkai: "华文行楷", "STXingkai", "STXingkai SC", "Xingkai SC", "Zhi Mang Xing", serif;
+    --font-brush: "Zhi Mang Xing", var(--font-xingkai);  /* 行书：菜单大字/印章/题签 */
+    --font-ink: "LXGW WenKai", "霞鹜文楷", var(--font-xingkai);
+    --font-pinyin: "LXGW Pinyin", var(--font-xingkai);  /* 拼音：柔和文楷，2026-11-30 */
+    --font-ui: var(--font-xingkai);  /* 泠-142：功能微字统一华文行楷（兜底内置志莽行书，不回落 sans） */
+    --font-kai: var(--font-xingkai);  /* 旧名保留：原 var(--font-kai) 引用自动转华文行楷 */
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  /* body 也铺同一张纸纹：舞台等比缩放后填不满视口时，四周留白才不会是一块比纸纹亮的纯色
+   * （转场淡出到末尾会看见矩形边）。cover 到视口后，纹理尺度与舞台缩放后的尺度一致。 */
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--paper) url("assets/paper/paper-bg.png") center / cover no-repeat;
+  }
+  body { font-family: var(--font-ui); }
+
+  /* 1920×1080 固定舞台，JS 按窗口等比缩放（泠-72 最小 0.66） */
+  #stage {
+    position: absolute; left: 50%; top: 50%;
+    width: 1920px; height: 1080px;
+    transform-origin: center center;
+    background: var(--paper);
+    isolation: isolate;
+  }
+
+  /* ---- 纸底与墨晕（两幕共用，转场时底图不断裂） ---- */
+  #paper {
+    /* 尺寸写死为设计稿 1920×1080：舞台是等比缩放的，若用 cover，纸纹尺度会随窗口变，
+     * 和舞台外那张"补边纸纹"（由 index.js 按同一 scale 铺到 body）对不上，接缝处会露色差。 */
+    position: absolute; inset: 0;
+    background: var(--paper) url("assets/paper/paper-bg.png") center / 1920px 1080px no-repeat;
+  }
+  #wash-layer { position: absolute; inset: 0; pointer-events: none; }
+  .wash {
+    position: absolute;
+    width: 1100px; height: 1100px;
+    background-repeat: no-repeat; background-position: center; background-size: contain;
+    mix-blend-mode: multiply;
+    filter: blur(7px);              /* 离屏低清放大的近似：低清源图 + 放大 + 柔化 */
+    opacity: .32;
+    will-change: transform, opacity;
+    animation: breathe var(--cycle, 30000ms) ease-in-out var(--delay, 0ms) infinite alternate;
+  }
+  @keyframes breathe {
+    0%   { transform: translate(-50%, -50%) scale(var(--wash-min, .95)); opacity: .24; }
+    50%  { opacity: .38; }
+    100% { transform: translate(-50%, -50%) scale(var(--wash-max, 1.08)); opacity: .28; }
+  }
+
+  /* ---- 两幕 ---- */
+  .act {
+    position: absolute; inset: 0;
+    opacity: 0; pointer-events: none;
+    /* 中点切幕后各走半程，与前缘后半段同步，整段转场≈rise-ms（泠-77「约 1s」） */
+    transition: opacity calc(var(--rise-ms) / 2) ease-in-out;
+  }
+  .act.is-active { opacity: 1; pointer-events: auto; }
+
+  /* ---- 幕一 · 标题 ---- */
+  #title-stack {
+    position: absolute; left: 50%; top: 46%;
+    transform: translate(-50%, -50%);
+    display: flex; flex-direction: column; align-items: center; gap: 26px;
+  }
+  .title-char {
+    width: 300px; height: 268px;
+    background-repeat: no-repeat; background-position: center; background-size: contain;
+    transition: opacity var(--hover-ms) ease;
+  }
+  /* 泠 = 墨黑原色 / 墨 = 灰绿原色，均直显 PNG（泠-72.4 一浓一淡定案）。
+   * 原 mask 上色路线（泠-79）在 file:// 下 CSS mask 渲染不可靠（泠字不显示的根因），弃用；
+   * 如后续需五档墨色调色，再以重制资产或 filter 方案实现。 */
+  #title-ling { background-image: url("assets/title/title-char-ling.png"); }
+  #title-mo   { background-image: url("assets/title/title-char-mo.png"); }
+  /* 入场：撞击晕开（二字一次性显现，impactBloomMs 由 config 注入）。
+   * 字下方墨晕为视频素材：播完整支自然散尽后淡出消失（泠-97 用户裁决「要么消失要么不动」，
+   * 废 78% 定格——半淡圆点突兀）；衬在字下层、multiply 去白底，视频层见 #title-ink-video。 */
+  #act-title.is-impacting #title-stack { animation: impact var(--bloom-ms) ease-out both; }
+  #title-ink-video {
+    position: absolute; left: 50%; top: 46%;
+    width: 1180px; height: 674px; transform: translate(-50%, -50%);
+    mix-blend-mode: multiply; pointer-events: none;
+    opacity: var(--entry-ink-opacity, .22);   /* 淡墨衬字，不抢字；JS 可按 config 覆写 */
+    z-index: 1;
+  }
+  #title-stack { z-index: 2; }   /* 字压在墨晕视频之上，永远清晰 */
+  @keyframes impact { from { opacity: 0; transform: translate(-50%, -50%) scale(1.06); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+
+  .subtitle {
+    position: absolute; left: 12.5%; bottom: 12%;
+    font-size: 46px; letter-spacing: .42em; color: var(--nong);
+    font-family: var(--font-pinyin);   /* 拼音改柔和文楷，2026-11-30 */
+  }
+  /* 提示常驻直到入园：首访后不再靠 sessionStorage 隐藏（改 bug，2026-11-30）。
+   * 缓慢呼吸保持可见，入园转场才随幕淡出；.is-gone 仅作入园后的兜底隐藏。 */
+  /* 泠-170：入园提示原为 22px / --zhong / 呼吸低点 .55，1920×1080 实拍几乎读不出，
+   * 首访者不知道要按键。只提高可读性与呼吸低点，不改常驻语义与呼吸节奏。 */
+  .hint {
+    position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%);
+    font-size: 26px; letter-spacing: .3em; color: var(--nong);
+    animation: hint-breathe 3200ms ease-in-out infinite;
+    transition: opacity var(--rise-ms) ease;
+  }
+  @keyframes hint-breathe { 0%,100% { opacity: .72; } 50% { opacity: 1; } }
+  .hint.is-gone { opacity: 0; animation: none; }
+
+  /* ---- 朱文小印（全游戏唯一红，泠-76 / 泠-81） ---- */
+  .seal {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 92px; height: 92px;
+    color: var(--seal);
+    border: 3px solid var(--seal);
+    border-radius: 6px;
+    background: transparent;
+    font-family: var(--font-brush); font-size: 30px; line-height: 1.05;
+    writing-mode: vertical-rl; text-orientation: upright;
+    letter-spacing: .05em;
+    filter: url(#seal-rough);     /* 噪声残边；失效时印章仍完整 */
+    opacity: .9;
+  }
+  #seal-title { position: absolute; left: 12.5%; bottom: 22%; transform: rotate(-3deg); }
+  .seal-small { width: 46px; height: 46px; border-width: 2px; border-radius: 3px; font-size: 15px; }
+
+  /* ---- 幕二 · 目录 ---- */
+  .ticket {
+    /* 2026-11-30 用户指令：往左下（朝画面中间）靠一点，right 6.5%→11% / top 6%→10% */
+    position: absolute; right: 11%; top: 10%;
+    display: flex; flex-direction: column; align-items: center; gap: 12px;
+    padding: 18px 12px 20px;
+    border-left: 1px solid transparent; border-right: 1px solid transparent;  /* 泠-170 U3：去两根可见竖线，保留 1px 占位不改布局 */
+    opacity: 0; transform: translateY(-14px);
+    transition: opacity var(--rise-ms) ease, transform var(--rise-ms) ease;
+  }
+  .ticket.is-landed { opacity: 1; transform: none; }   /* 随扬前缘落定显影（泠-70） */
+  /* 转场后右上角「泠墨」= 开场同款字贴图（直显 PNG，非字体）；比菜单字大（2026-11-30 用户指令） */
+  .ticket-char {
+    width: 104px; height: 94px;
+    background-repeat: no-repeat; background-position: center; background-size: contain;
+  }
+  .ticket-ling { background-image: url("assets/title/title-char-ling.png"); }
+  .ticket-mo   { background-image: url("assets/title/title-char-mo.png"); }
+
+  .menu {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    display: flex; flex-direction: row-reverse; gap: 150px;   /* 模式列在右、功能列在左 */
+    align-items: flex-start;
+  }
+  .menu-col {
+    display: flex; flex-direction: row-reverse; gap: 62px;    /* 列内竖排右起 */
+  }
+  .menu-item {
+    position: relative;
+    writing-mode: vertical-rl; text-orientation: upright;
+    font-family: var(--font-brush); font-size: 54px; letter-spacing: .28em;
+    padding: 10px 14px 10px 14px;
+    cursor: default; user-select: none;
+    transform-origin: center center;
+    transition: color var(--hover-ms) ease, transform var(--hover-ms) ease;
+  }
+  .menu-item.is-playable  { color: var(--jiao); cursor: pointer; }
+  .menu-item.is-unstarted { color: var(--qing); }
+  .menu-item.is-future    { color: var(--dan); }
+  /* hover 微放大：仅可玩项，字与洇开层一同 1.05（字画一起呼吸，克制不夸张） */
+  .menu-item.is-playable:hover,
+  .menu-item.is-playable:focus-visible { transform: scale(1.05); }
+  .menu-item .note {
+    writing-mode: horizontal-tb;
+    position: absolute; left: -10px; bottom: -34px;
+    font-family: var(--font-ui); font-size: 15px; letter-spacing: .1em;
+    color: var(--qing); opacity: .85; white-space: nowrap;
+  }
+  /* hover 局部洇开：仅可玩项，0.3–0.5s；离开晕散（泠-70 / 泠-77）。
+   * 2026-11-30 二改：贴图为透明底 RGBA（assets/ui/hover-*.png，白底已在资产层抠净，
+   * 不依赖 multiply）；锚定文字右下角，仅 opacity 淡化进入，无缩放无位移。
+   * 径向渐变降级为缺图项兜底。 */
+  .ink-bloom {
+    /* 洇开层随菜单字同比（字 54px：210→236 / -85→-95），保持字主导、画在下托 */
+    position: absolute; right: -95px; bottom: -95px;
+    width: 236px; height: 236px;
+    pointer-events: none;
+    background-repeat: no-repeat; background-position: center; background-size: contain;
+    background-image: radial-gradient(ellipse at center, rgba(38,34,28,.20) 0%, rgba(38,34,28,.07) 48%, transparent 72%);
+    opacity: 0;
+    transition: opacity var(--hover-ms) ease;
+  }
+  .menu-item.is-playable:hover .ink-bloom,
+  .menu-item.is-playable:focus-visible .ink-bloom {
+    opacity: .55;                /* 淡显影：画衬字不压字 */
+  }
+
+  /* ---- 幕三 · 文房子页（泠-180）：园门只见「文房」，点入再选推敲 / 研墨 ----
+   * 与目录同一套竖排菜单基因：复用 .menu-item 与 .ink-bloom，仅换容器布局。
+   * 页内不再有 mode/func 双列——两件文房器物平级，单列竖排右起。 */
+  #act-wenfang .wf-menu {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    display: flex; flex-direction: row-reverse; gap: 168px; align-items: flex-start;
+  }
+  /* 页眉小签「文房」+ 页脚归园提示：均淡墨、不抢主项 */
+  #act-wenfang .wf-head {
+    position: absolute; right: 11%; top: 10%;
+    writing-mode: vertical-rl; text-orientation: upright;
+    font-family: var(--font-brush); font-size: 40px; letter-spacing: .2em;
+    color: var(--zhong); opacity: 0; transform: translateY(-12px);
+    transition: opacity var(--rise-ms) ease, transform var(--rise-ms) ease;
+  }
+  #act-wenfang.is-active .wf-head { opacity: .9; transform: none; }
+  #act-wenfang .wf-back {
+    position: absolute; left: 50%; bottom: 6%; transform: translateX(-50%);
+    writing-mode: horizontal-tb; white-space: nowrap;
+    font-family: var(--font-ui); font-size: 22px; letter-spacing: .18em;
+    color: var(--zhong); opacity: 0; cursor: pointer;
+    transition: opacity var(--rise-ms) ease, color var(--hover-ms) ease;
+  }
+  #act-wenfang.is-active .wf-back { opacity: .92; }
+  #act-wenfang .wf-back:hover,
+  #act-wenfang .wf-back:focus-visible { color: var(--jiao); opacity: 1; outline: none; }
+
+  <!-- ===== 旧版小设置面板 CSS 保留为文本（620px 方框 / opacity+transform 双属性），勿删 =====
+  #settings-panel {
+    position: absolute; left: 50%; top: 50%;
+    width: 620px; padding: 44px 52px 30px;
+    transform: translate(-56%, -54%);
+    background: var(--paper);
+    border: 1px solid var(--qing);
+    box-shadow: 0 18px 60px rgba(38,34,28,.14);
+    opacity: 0; pointer-events: none;
+    transition: opacity var(--sink-ms) ease, transform var(--sink-ms) ease;
+  }
+  #settings-panel.is-open { opacity: 1; transform: translate(-50%, -50%); pointer-events: auto; }
+  .settings-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 20px 0; border-bottom: 1px solid rgba(148,139,121,.35);
+    font-size: 22px; color: var(--nong); letter-spacing: .08em;
+  }
+  .settings-row label { cursor: pointer; }
+  .settings-row input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--nong); cursor: pointer; }
+  .settings-row input[type="range"] { width: 260px; accent-color: var(--nong); cursor: pointer; }
+  .settings-row .lang-value { color: var(--zhong); font-size: 19px; }
+  .version { margin-top: 26px; text-align: right; font-size: 16px; letter-spacing: .12em; color: var(--qing); }
+  -->
+
+  /* ===== 全屏设置大页（2026-12-01 用户裁决：类 Java 版 Minecraft 的 Esc） =====
+   * 形态：body 级 fixed 全屏墨幕（不是小方框），中央一册纸页，右侧竖排分区目录
+   *   左 = 分区导航（全局 / 风雅 / 飞白 / 丹青）；右 = 该分区设置项；底部 Esc 收起。
+   * 开合只动 opacity（守单重运动铁律），墨压/墨散由 transition('sink') 的前缘负责：
+   *   Esc → sink 墨压到峰值那一帧瞬时 is-open，再随墨散露出整页；再 Esc 反向。
+   * 园门打开 = 全局 + 各模式分区；模式内（风雅选关）打开 = 只给该模式分区。 */
+  /* 面板自身零过渡：显隐全靠 ink-mask-sink 的墨前缘遮住那一帧瞬时切换，
+   * 与 .act 换幕同一纪律——若面板自己再淡入，就会出现"先看见方框再等墨"的穿帮。 */
+  /* 〔泠-117 旧版留档〕z80 盖在墨幕(z70/71/72)之上 → Esc 转场墨扩散被设置页挡住，
+   * 且厚阴影 + sans-serif 正文不合简约水墨。新版见本注释之后，旧块勿删。
+  #settings-screen {
+    position: fixed; inset: 0; z-index: 80; display: flex;
+    align-items: center; justify-content: center;
+    background: rgba(20,18,14,.72);
+    opacity: 0; visibility: hidden; pointer-events: none;
+  }
+  #settings-screen.is-open { opacity: 1; visibility: visible; pointer-events: auto; }
+  #settings-sheet {
+    width: 1480px; height: 800px; display: flex;
+    background: var(--paper) url("assets/ui/settings-panel-paper.png") center / 100% 100% no-repeat;
+    border: 1px solid var(--qing);
+    box-shadow: 0 26px 90px rgba(20,18,14,.42);
+  }
+  */
+  /* ===== 泠-117 简约水墨风 + Esc 套用入园 rise 墨幕 =====
+   * 层级：设置页 z69 < 墨幕 z70/71/72，墨扩散能盖住整页；Mock MC 大页形态不变。
+   * 显隐：无自身过渡，随 rise 墨幕 66–80% 全墨窗口由 index.js:onMid 瞬时切 is-open。
+   * 字体：标题行书(--font-brush) / 正文华文行楷(--font-kai → --font-xingkai) / 说明文楷(--font-ink，兜底亦行楷)，无 sans-serif。 */
+  #settings-screen {
+    position: fixed; inset: 0; z-index: 69; display: flex;
+    align-items: center; justify-content: center;
+    background: rgba(28,25,20,.58);          /* 淡墨压纸，比旧版 .72 更透气 */
+    opacity: 0; visibility: hidden; pointer-events: none;
+  }
+  #settings-screen.is-open { opacity: 1; visibility: visible; pointer-events: auto; }
+  /* 〔泠-127 回退〕泠-125 把整页 Esc 开合改成向上飞入飞出，用户澄清要改的是「设置内部子目录」，
+   * 整页动画已回退到泠-117/121 的 rise 墨幕（JS 里旧函数留文本）。旧 CSS 留档勿删：
+   * #settings-screen { transform: translateY(100%); }
+   * #settings-screen.is-open { transform: translateY(0); }
+   * #settings-screen.fly-in { animation: settings-fly-in 420ms ... both; }
+   * #settings-screen.fly-out { animation: settings-fly-out 360ms ... both; }
+   * @keyframes settings-fly-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
+   * @keyframes settings-fly-out { from { transform: translateY(0); } to { transform: translateY(-100%); } }
+   */
+  /* 〔泠-127〕落墨改挂「设置内部子页」：俯视视角不做下落动画，只让 3 摊浓墨在新子页落定后晕开。
+   * 泠-125 整页下落版留文本（drop-falling.png / drop-blot.png 留档不删）。 */
+  #settings-body { position: relative; }
+  .set-drops { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+  .set-drops i { position: absolute; display: block; opacity: 0; }
+  /* 泠-131：形状 / 数量 / 位置全随机——贴图从 6 张异形墨团里抽，摊数 2~4，
+   * 落点在右上空白区分槽随机，尺寸与错峰也随机；全部由 JS inline 写入。
+   * 泠-130 固定背景与 .b1/.b2/.b3 留文本：
+   *   width:72px; height:72px; background:url("assets/ink/ink-bloom.png") center/100% 100% no-repeat;
+   *   .b1{left:62%;top:20px} .b2{left:72%;top:94px;--bloom-delay:160ms} .b3{left:82%;top:44px;--bloom-delay:320ms}
+   * 只做单重 transform + opacity，守单重运动铁律。 */
+  #settings-body.is-settled .bloom { animation: set-bloom 700ms ease-out var(--bloom-delay, 0ms) both; }
+  @keyframes set-bloom {
+    0% { opacity: 0; transform: scale(.4); }
+    30% { opacity: .9; }
+    100% { opacity: .7; transform: scale(1); }
+  }
+  /* 子页飞出飞入：旧页先向上滚出淡出，新页自下方滚入淡入，顺序执行，单重运动。 */
+  .set-page.page-fly-out { display: flex; animation: set-page-out var(--set-page-out-ms, 240ms) cubic-bezier(.55,0,.85,.35) both; }
+  .set-page.page-fly-in { display: flex; animation: set-page-in var(--set-page-in-ms, 260ms) cubic-bezier(.22,.61,.36,1) both; }
+  @keyframes set-page-out { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-56px); opacity: 0; } }
+  @keyframes set-page-in { from { transform: translateY(56px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+  /* 〔泠-123〕底图换回同一张宣纸，每次打开由 JS 随机写 --set-paper-pos 截一块。
+   * 旧值留文本：background: var(--paper) url("assets/ui/settings-panel-paper.png") center / 100% 100% no-repeat; */
+  #settings-sheet {
+    position: relative;                      /* 泠-125：墨滴层以纸页为锚 */
+    width: 1380px; height: 760px; display: flex;
+    background: var(--paper) url("assets/paper/paper-bg.png") var(--set-paper-pos, 50% 50%) / 210% 210% no-repeat;
+    border: 1px solid transparent;           /* 泠-155 U3：视觉无外框，保留 1px 占位不改布局 */
+    box-shadow: 0 8px 32px rgba(38,34,28,.14); /* 轻投影，§五-2 待审，本轮不动 */
+  }
+  #settings-nav {
+    width: 340px; flex: 0 0 340px; padding: 64px 0 48px 56px;
+    border-right: 1px solid rgba(148,139,121,.4);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  #settings-nav .sn-title {
+    font-family: var(--font-brush); font-size: 62px; color: var(--jiao);
+    letter-spacing: .18em; margin-bottom: 30px;
+  }
+  .set-tab {
+    font-family: var(--font-kai); font-size: 30px; letter-spacing: .22em;
+    color: var(--zhong); text-align: left; padding: 14px 18px;
+    border: none; background: transparent; cursor: pointer;
+    position: relative; transition: color .25s ease;
+  }
+  .set-tab.is-active { color: var(--jiao); }
+  /* 〔泠-125 旧版留档〕纯色朱线：left:-6px / width:5px / height:34px / background:var(--seal)，勿删。
+   * 新版用飞白毛笔贴图；出现=从上往下擦开（inset 底 100%→0），消失=从上往下擦掉（顶 0→100%）。
+   * 两态 clip-path 都是「全遮」但方向相反，切回空态时不可见，故不会跳帧。 */
+  .set-tab::before {
+    content: ''; position: absolute; left: -9px; top: 50%; transform: translateY(-50%);
+    width: 12px; height: 46px; pointer-events: none;
+    background: url("assets/seal/active-stroke.png") center / 100% 100% no-repeat;
+    clip-path: inset(0 0 100% 0); transition: clip-path .34s ease-in;
+  }
+  .set-tab.is-active::before {
+    clip-path: inset(0 0 0 0); transition: clip-path .40s ease-out;
+  }
+  .set-tab.is-leaving::before {
+    clip-path: inset(100% 0 0 0); transition: clip-path .34s ease-in;
+  }
+  .set-tab:hover { color: var(--jiao); }
+  .set-tab .sn-note { font-family: var(--font-ink); font-size: 15px; color: var(--qing); letter-spacing: .06em; margin-left: 8px; }
+  #settings-body {
+    flex: 1; padding: 58px 68px 44px; overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  /* 泠-130：flex-direction 移到基础态——飞出/飞入期间也是 column，修内容横排 bug。 */
+  .set-page { display: none; flex: 1; flex-direction: column; }
+  .set-page.is-active { display: flex; }
+  .set-page h3 {
+    font-family: var(--font-brush); font-size: 44px; color: var(--jiao);
+    letter-spacing: .2em; font-weight: 400; margin: 0 0 12px;
+  }
+  .set-page .sp-sub { font-family: var(--font-ink); font-size: 18px; color: var(--dan); margin-bottom: 28px; letter-spacing: .08em; }
+  .settings-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 18px 4px; border-bottom: 1px solid rgba(148,139,121,.28);  /* 更细的分隔线 */
+    font-family: var(--font-kai); font-size: 24px; color: var(--nong); letter-spacing: .1em;
+  }
+  .settings-row label { cursor: pointer; }
+  .settings-row input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--nong); cursor: pointer; }
+  .settings-row input[type="range"] { width: 320px; accent-color: var(--nong); cursor: pointer; }
+  .settings-row .lang-value, .settings-row .sp-val { font-family: var(--font-ink); color: var(--zhong); font-size: 21px; min-width: 90px; text-align: right; }
+  .settings-row.is-disabled { opacity: .45; }
+  .set-foot {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-top: auto; padding-top: 16px; border-top: 1px solid rgba(148,139,121,.24);
+  }
+  .set-foot .set-hint { font-family: var(--font-ink); font-size: 17px; color: var(--qing); letter-spacing: .1em; }
+  .set-foot .btn { min-width: 150px; font-family: var(--font-kai); }
+  .version { font-family: var(--font-ink); font-size: 16px; letter-spacing: .12em; color: var(--qing); }
+
+  /* ===== 泠-121 设置页交互美化（简约水墨：局部洇开，只动 opacity / box-shadow） =====
+   * 旧原生控件样式完整保留在上方文本，这里只作覆盖。守单重运动：hover 只淡化墨晕，
+   * 不缩放字、不位移纸面；朱印为 CSS 文字，不烤进底图（file:// 下不依赖 mask）。 */
+  #settings-nav { position: relative; }
+  #settings-nav::after {
+    content: '印'; position: absolute; left: 56px; bottom: 40px;
+    font-family: var(--font-brush); font-size: 25px; color: var(--seal);
+    border: 1px solid var(--seal); padding: 3px 7px; transform: rotate(-4deg);
+    opacity: .38; pointer-events: none;
+  }
+  .set-tab { isolation: isolate; }
+  .set-tab::after {
+    content: ''; position: absolute; right: 0; top: 50%; width: 190px; height: 46px;
+    transform: translateY(-50%); z-index: -1; pointer-events: none;
+    background: radial-gradient(ellipse at center, rgba(38,34,28,.13) 0%, rgba(38,34,28,.05) 48%, transparent 74%);
+    opacity: 0; transition: opacity .35s ease;
+  }
+  .set-tab:hover::after, .set-tab:focus-visible::after { opacity: 1; }
+  .settings-row { position: relative; transition: border-color .3s ease; }
+  .settings-row::before {
+    content: ''; position: absolute; left: -18px; top: 50%; transform: translateY(-50%);
+    width: 6px; height: 6px; border-radius: 50%; background: var(--zhong);
+    opacity: 0; transition: opacity .3s ease; pointer-events: none;
+  }
+  .settings-row:hover::before, .settings-row:focus-within::before { opacity: .55; }
+  .settings-row:hover { border-bottom-color: rgba(38,34,28,.5); }
+  .settings-row .sp-val, .settings-row .lang-value { transition: color .3s ease; }
+  .settings-row:focus-within .sp-val, .settings-row:focus-within .lang-value { color: var(--jiao); }
+  /* 勾选：墨方印 + 纸色对勾；span 只作描边锚点，input 仍是真控件（label for 照常生效） */
+  .ink-check { position: relative; display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; }
+  .ink-check input {
+    -webkit-appearance: none; appearance: none; margin: 0;
+    width: 22px; height: 22px; border: 1px solid var(--zhong); background: transparent;
+    cursor: pointer; position: relative;
+    transition: background .3s ease, border-color .3s ease, box-shadow .3s ease;
+  }
+  /* 旧法 input::after 在 Chromium 里算出 opacity:1 却不绘制，改挂 wrapper（普通元素，必绘）。
+   * 旧值留文本：.ink-check input::after { ... opacity: 0 → 1 } */
+  .ink-check::after {
+    content: ''; position: absolute; left: 9px; top: 5px; width: 5px; height: 10px;
+    border: solid var(--paper); border-width: 0 2px 2px 0; transform: rotate(45deg);
+    opacity: 0; z-index: 1; pointer-events: none; transition: opacity .3s ease;
+  }
+  .ink-check:has(input:checked)::after { opacity: 1; }
+  .ink-check input:checked { background: var(--jiao); border-color: var(--jiao); }
+  .ink-check input:hover { border-color: var(--jiao); box-shadow: 0 0 0 3px rgba(38,34,28,.08); }
+  /* 泠-134 水墨操作杆：整条毛笔横痕保持原尺寸，未调到的部分用纸色淡墨「擦除」成部分透明，
+   * 不再按 --pct 裁短 / 拉伸笔触；--pct 只决定擦除起点。file:// 零 mask / filter，只动 box-shadow。
+   * 泠-132 旧裁切法留文本：ink 层 background-size: var(--pct) 100% 叠在淡底 slider-track.png 上。
+   * 泠-121 旧直线渐变留文本：
+   *   track: height 2px; background: linear-gradient(to right, var(--nong) 0 var(--pct), rgba(148,139,121,.45) var(--pct) 100%);
+   *   thumb: 16px 圆点 var(--jiao) + border var(--paper) + box-shadow 3px。 */
+  .settings-row input[type="range"] {
+    -webkit-appearance: none; appearance: none; width: 320px; height: 28px;
+    background: transparent; cursor: pointer;
+  }
+  .settings-row input[type="range"]::-webkit-slider-runnable-track {
+    height: 24px;
+    background:
+      linear-gradient(to right,
+        rgba(226,217,198,0) 0, rgba(226,217,198,0) calc(var(--pct, 50%) - 1.5%),
+        rgba(226,217,198,.82) calc(var(--pct, 50%) + 1.5%), rgba(226,217,198,.82) 100%),
+      url("assets/ink/slider-track-ink.png") left center / 100% 100% no-repeat;
+  }
+  .settings-row input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; width: 30px; height: 30px; margin-top: -3px;
+    background: url("assets/ink/slider-bead.png") center / 100% 100% no-repeat;
+    border: none; border-radius: 0;
+    box-shadow: 0 0 0 0 rgba(38,34,28,0); transition: box-shadow .3s ease;
+  }
+  .settings-row input[type="range"]:hover::-webkit-slider-thumb,
+  .settings-row input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 7px rgba(38,34,28,.15); }
+  .settings-row input[type="range"]:active::-webkit-slider-thumb { box-shadow: 0 0 0 10px rgba(38,34,28,.22); }
+  .settings-row input[type="range"]::-moz-range-track {
+    height: 24px;
+    background:
+      linear-gradient(to right,
+        rgba(226,217,198,0) 0, rgba(226,217,198,0) calc(var(--pct, 50%) - 1.5%),
+        rgba(226,217,198,.82) calc(var(--pct, 50%) + 1.5%), rgba(226,217,198,.82) 100%),
+      url("assets/ink/slider-track-ink.png") left center / 100% 100% no-repeat;
+  }
+  /* 泠-134：擦除已由 track 的纸色渐变完成，progress 不再另铺浓墨贴图（留透明，旧写法留文本）。 */
+  .settings-row input[type="range"]::-moz-range-progress {
+    height: 24px; background: transparent;
+  }
+  .settings-row input[type="range"]::-moz-range-thumb {
+    width: 30px; height: 30px; border: none; border-radius: 0;
+    background: url("assets/ink/slider-bead.png") center / 100% 100% no-repeat;
+    box-shadow: 0 0 0 0 rgba(38,34,28,0); transition: box-shadow .3s ease;
+  }
+  .settings-row input[type="range"]:hover::-moz-range-thumb,
+  .settings-row input[type="range"]:active::-moz-range-thumb { box-shadow: 0 0 0 7px rgba(38,34,28,.15); }
+  .set-tab:focus-visible, #settings-screen .btn:focus-visible,
+  .ink-check input:focus-visible, .settings-row input[type="range"]:focus-visible {
+    outline: 1px solid var(--seal); outline-offset: 4px;
+  }
+  /* 泠-156 U4 纠正：hover 墨底是「贴图刷痕」，不是实心黑块。旧 rgba(38,34,28,.9)
+     铺满 inset:0 = 整块雷霆黑框，与 U4 正例（泠-144 本字底图加深）完全相反。
+     现改 ui-ink-wash.png（maxA66 淡墨刷痕）居中垫在字下、hover 只动 opacity；
+     文字不再翻白（浅墨底上浓墨字更清楚），A 类外框透明与 C 类朱印、焦点环零改。 */
+  #settings-screen .btn {
+    position: relative; isolation: isolate; overflow: hidden;
+    font-family: var(--font-kai); font-size: 20px; color: var(--nong);
+    background: transparent; border: 1px solid transparent; border-radius: 2px;
+    padding: 10px 26px; cursor: pointer; letter-spacing: .18em;
+    transition: border-color .3s ease;
+  }
+  #settings-screen .btn::before {
+    content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background: url("assets/ink/ui-ink-wash.png") center center / 100% 56% no-repeat;
+    opacity: 0; transition: opacity .3s ease;
+  }
+  #settings-screen .btn:hover { border-color: transparent; }
+  #settings-screen .btn:hover::before,
+  #settings-screen .btn:focus-visible::before { opacity: 1; }
+  /* 泠-151 核对：园门页设置项全是 .set-tab，无 .btn 实例；tab 的两个伪元素分别被
+     泠-125 方印（::before）与泠-144 本字底图加深（::after）占用，故本页不加扫线，
+     保留「本字底图加深」作为园门自己的按钮质感语言（与风雅/飞白扫线并存、不冲突）。 */
+
+  /* ===== 泠-127 交互反馈校准 =====
+   * 泠-121/123 的 hover 墨晕挂在 tab 右缘 190×46，实际落在文字右侧的空处；
+   * 本轮把墨晕收回文字下方（左缘起 148×38），并让行墨点贴住行首。
+   * 泠-123 的分区墨洇切页已按用户要求回退，旧 CSS 留文本，切页改子页飞出飞入。 */
+  #settings-screen .set-tab::after {
+    left: 6px; right: auto; width: 148px; height: 38px;
+    background:
+      radial-gradient(ellipse at 38% 50%, rgba(38,34,28,.26) 0%, rgba(38,34,28,.11) 46%, transparent 76%),
+      radial-gradient(ellipse at 68% 58%, rgba(38,34,28,.11) 0%, transparent 72%);
+  }
+  /* 〔泠-125〕旧方印光晕留文本：box-shadow: 0 0 0 3px rgba(176,46,35,.14);
+   * 飞白贴图自带毛边，方印 shadow 会在笔触外露硬方框，故关掉。 */
+  #settings-screen .set-tab.is-active::before { box-shadow: none; }
+  #settings-screen .settings-row::before {
+    left: -12px; width: 8px; height: 8px; background: var(--seal); opacity: 0;
+  }
+  #settings-screen .settings-row:hover::before,
+  #settings-screen .settings-row:focus-within::before { opacity: .72; }
+  #settings-screen .settings-row:hover { border-bottom-color: rgba(38,34,28,.62); }
+  #settings-screen .settings-row:hover .sp-val,
+  #settings-screen .settings-row:hover .lang-value { color: var(--jiao); }
+  /* 泠-132：旧规则 background:var(--seal) 会把墨珠贴图盖成纯色朱圆，留文本；
+   * 现在 hover 只洇墨晕（贴图保持墨珠形），与基础态同口径。 */
+  #settings-screen .settings-row input[type="range"]:hover::-webkit-slider-thumb,
+  #settings-screen .settings-row input[type="range"]:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 8px rgba(38,34,28,.2);
+  }
+  /* 〔泠-127 回退〕泠-123 的整块淡墨洇切页留文本：
+   * #settings-body::after { content:''; position:absolute; inset:0; z-index:3;
+   *   background: radial-gradient(...); opacity:0; transition: opacity .18s ease; }
+   * #settings-body.is-washing::after { opacity: 1; }
+   */
+
+  <!-- ===== 旧版转场 CSS（菊花瓣墨花）保留为文本，勿删；新版 V2 见本注释之后 =====
+  /* ---- 墨向转场（框架页通用，泠-77；2026-11-30 第 24 轮 · 点扩散版） ----
+   * 抽动根因（第 22/23 轮的教训）：**同一画面里只能有一重运动**。
+   *   第 23 轮连运动都不要了（整屏墨幕只动 opacity），但用户要的是「墨从一个小点
+   *   扩散到整屏」。解法：把原片那朵墨取成**一张静态透明图**（ink-spread.png），
+   *   只让它整体缩放放大 —— 画面里同样只有一重运动（transform 是 GPU 合成，
+   *   不解码视频、不重算滤镜），不会抽。
+   * 两层分工（均为 body 级 fixed，必须挂在 #stage 之外，理由见 #ink-solid 注释）：
+   *   #ink-spread（z71）＝ 墨花本体，从中心一点涨到铺满视口；
+   *   #ink-solid （z70）＝ 垫底墨（低频浓淡），在墨花铺满前后合拢进来，保证
+   *                        整屏 100% 浓度（墨花横向半径盖不满对角线，靠它补齐）。
+   * 时间轴（扬 1000ms，泠-96 修订二：连续减速扩散 + 墨后瞬时换幕）：
+   *   0–6% 一点显形 → 6–80% 墨花连续放大（关键帧排布先快后慢，像墨在纸上晕开）
+   *   → 垫底墨 24–66% 平滑爬坡到全浓 → onMid 在 70%（墨不透明窗口 66–80% 内）
+   *     **瞬时换幕**（JS 显式关掉 .act 的 500ms 交叉溶解，见 index.js enterMenu——
+   *     溶解若保留，会拖到墨化开之后才走完，旧标题残影叠在新目录上）
+   *   → 80–100% 两层同步整体化开，揭开的已是干净新幕。
+   * ⚠️ 关键帧必须显式声明 opacity: 1 于中段——否则浏览器会在 8% 与 100% 之间
+   *    线性插值，墨花全程缓慢变透明（上一版的隐藏 bug）。
+   * 抑（600ms）：不扩散，垫底墨在目录上轻轻压一下（0→.30→0），面板中点显隐。 */
+  #ink-spread {
+    position: fixed; inset: 0; z-index: 71; pointer-events: none;
+    background: url(assets/transition/ink-spread.png) center / contain no-repeat;
+    opacity: 0; transform-origin: 50% 50%; will-change: transform, opacity;
+  }
+  #ink-spread.rising { animation: ink-spread-rise var(--rise-ms) linear both; }
+  @keyframes ink-spread-rise {
+    0%   { opacity: 0; transform: scale(.05); }   /* 一个小点 */
+    6%   { opacity: 1; }
+    20%  { transform: scale(.85); }               /* 关键帧排布 = 先快后慢的减速曲线 */
+    40%  { transform: scale(1.45); }
+    60%  { transform: scale(1.95); }
+    80%  { opacity: 1; transform: scale(2.28); }  /* 全程连续放大，无停顿；约 72% 已铺满 */
+    100% { opacity: 0; transform: scale(2.45); }
+  }
+  #ink-solid {
+    /* 视口级：必须 fixed 且挂在 #stage 之外。舞台是 1920×1080 等比缩放，
+     * 窗口比例不是 16:9 时舞台填不满视口（上下/左右留纸色），
+     * 墨层若跟在舞台里就只能盖住舞台那块，边缘会露出纸色细边。 */
+    position: fixed; inset: 0; z-index: 70; pointer-events: none;
+    background: url(assets/transition/ink-solid.png) center / 100% 100% no-repeat;
+    opacity: 0; will-change: opacity;
+  }
+  #ink-solid.rising  { animation: ink-mask-rise var(--rise-ms) linear both; }
+  #ink-solid.sinking { animation: ink-mask-sink var(--sink-ms) linear both; }
+  @keyframes ink-mask-rise {
+    0%, 24% { opacity: 0; }     /* 前段让位给点扩散 */
+    66%  { opacity: 1; }        /* 24–66% 平滑爬坡（无猛拉跳变）；66% 起全屏实墨 */
+    80%  { opacity: 1; }        /* 66–80% = 不透明窗口，onMid 的瞬时换幕藏在这段里 */
+    100% { opacity: 0; }        /* 与墨花同步整体化开，揭开的已是新幕 */
+  }
+  @keyframes ink-mask-sink {
+    0%   { opacity: 0; }
+    16%  { opacity: .30; }  /* 旧值留文本：只压 .30，用户反馈"看不到墨色动画" */
+    100% { opacity: 0; }
+  }
+  -->
+
+  /* ===== 新版转场 V2（2026-12-01，换墨形素材，不动单重运动铁律） =====
+   * 旧版的问题：ink-spread.png 是圆黑核 + 等距放射细瓣，像菊花/烟花，不像墨洇。
+   * V2 只换形状与节奏：ink-spread-v2.png（噪声扭曲边界的不规则墨团，900×900 透明 PNG），
+   * 仍然只动 transform / opacity 两件 GPU 合成属性，无视频解码、无 filter、无多重运动。
+   * 关键帧仍保证 66–80% 不透明窗口，onMid 70% 瞬时换幕（见 index.js transitionV2）。
+   */
+  #ink-spread {
+    position: fixed; inset: 0; z-index: 71; pointer-events: none;
+    background: url(assets/transition/ink-spread-v2.png) center / contain no-repeat;
+    opacity: 0; transform-origin: 50% 50%; will-change: transform, opacity;
+  }
+  #ink-spread.rising { animation: ink-spread-rise-v2 var(--rise-ms) linear both; }
+  @keyframes ink-spread-rise-v2 {
+    0%   { opacity: 0; transform: scale(.04); }
+    9%   { opacity: 1; }
+    22%  { transform: scale(.78); }
+    42%  { transform: scale(1.42); }
+    62%  { transform: scale(1.92); }
+    80%  { opacity: 1; transform: scale(2.34); }
+    100% { opacity: 0; transform: scale(2.60); }
+  }
+  #ink-solid {
+    position: fixed; inset: 0; z-index: 70; pointer-events: none;
+    background: url(assets/transition/ink-solid.png) center / 100% 100% no-repeat;
+    opacity: 0; will-change: opacity;
+  }
+  #ink-solid.rising  { animation: ink-mask-rise-v2 var(--rise-ms) linear both; }
+  #ink-solid.sinking { animation: ink-mask-sink var(--sink-ms) linear both; }
+  @keyframes ink-mask-rise-v2 {
+    0%, 24% { opacity: 0; }
+    66%  { opacity: 1; }
+    80%  { opacity: 1; }
+    100% { opacity: 0; }
+  }
+  /* ===== V3 退场修正（2026-12-01）：铺满后不再整块淡出 =====
+   * V2 的 80–100% 是 #ink-solid 均匀 opacity 1→0，像一块黑布被擦掉。
+   * V3 在全墨窗口里让第三层 #ink-dissolve（黑 + 不规则 alpha）无痕接管，
+   * 80–86% 旧两层快速退下，86–100% 斑驳墨层渐散：薄处先透纸、浓处后化开。
+   * 每层仍只动 transform / opacity，无 mask / filter / 视频，不动单重运动铁律。
+   */
+  #ink-dissolve {
+    position: fixed; inset: 0; z-index: 72; pointer-events: none;
+    background: url(assets/transition/ink-dissolve-v4.png) center / 100% 100% no-repeat;
+    opacity: 0; transform-origin: 50% 50%; will-change: transform, opacity;
+  }
+  #ink-dissolve.rising { animation: ink-dissolve-v3 var(--rise-ms) linear both; }
+  @keyframes ink-dissolve-v3 {
+    0%, 78% { opacity: 0; transform: scale(1); }
+    80%     { opacity: 1; transform: scale(1); }
+    86%     { opacity: 1; transform: scale(1.02); }
+    100%    { opacity: 0; transform: scale(1.55); }
+  }
+  /* V3 覆盖 V2 同名关键帧：前段不变，后段提前 6% 退下，由斑驳墨层接手 */
+  @keyframes ink-spread-rise-v2 {
+    0%   { opacity: 0; transform: scale(.04); }
+    9%   { opacity: 1; }
+    22%  { transform: scale(.78); }
+    42%  { transform: scale(1.42); }
+    62%  { transform: scale(1.92); }
+    80%  { opacity: 1; transform: scale(2.34); }
+    86%  { opacity: 0; transform: scale(2.60); }
+    100% { opacity: 0; transform: scale(2.60); }
+  }
+  @keyframes ink-mask-rise-v2 {
+    0%, 24% { opacity: 0; }
+    66%, 80% { opacity: 1; }
+    86%, 100% { opacity: 0; }
+  }
+  /* 系统类「抑」墨压峰值 0.30 → 0.9（2026-12-01 用户反馈看不到墨色动画）：
+   * 压到近全墨才切设置页，墨散时露出整页，形成「墨罩下换界面」的完整过场。旧值留上方注释。 */
+  @keyframes ink-mask-sink {
+    0%   { opacity: 0; }
+    18%  { opacity: .9; }   /* 峰值帧：JS 在此帧切 is-open */
+    100% { opacity: 0; }
+  }
+  .defs-only { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+  /* ---- 跨页墨幕接力（2026-12-01，园门 ↔ 风雅）----
+   * 页内 V3 转场在 location.href 时会随文档卸载；这一段在目标页首帧盖全墨，
+   * 再以同一张 ink-dissolve-v4.png 接播后半段（v3 留档）。只动 transform/opacity。
+   */
+  #handoff-solid, #handoff-dissolve {
+    position: fixed; inset: 0; pointer-events: none; opacity: 0;
+    background-color: #17140f;               /* 图片未 load 完也不露白 */
+  }
+  #handoff-solid {
+    z-index: 98; background-image: url(assets/transition/ink-solid.png);
+    background-size: 100% 100%; background-position: center; background-repeat: no-repeat;
+  }
+  #handoff-dissolve {
+    z-index: 99; background-image: url(assets/transition/ink-dissolve-v4.png);
+    background-size: 100% 100%; background-position: center; background-repeat: no-repeat;
+    transform-origin: 50% 50%; will-change: transform, opacity;
+  }
+  /* 旧值留文本：animation 300ms / 关键帧 40% 起散——实测只有"变暗再变亮"，
+   * 墨斑扩散全挤在 180ms 内看不清。2026-12-01 用户反馈后改为 620ms。 */
+  html.ink-enter #handoff-solid { animation: handoff-solid-out 620ms linear both; }
+  html.ink-enter #handoff-dissolve { animation: handoff-dissolve-out 620ms linear both; }
+  #handoff-solid.to-index { animation: handoff-solid-in 300ms linear both; }
+  @keyframes handoff-solid-out { 0%, 26% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes handoff-dissolve-out {
+    0%, 26% { opacity: 1; transform: scale(1); }
+    42%     { opacity: 1; transform: scale(1.03); }   /* 薄处先透纸的停顿点 */
+    100%    { opacity: 0; transform: scale(1.62); }   /* 墨斑向外扩并变薄 */
+  }
+  @keyframes handoff-solid-in { 0% { opacity: 0; } 100% { opacity: 1; } }
+
+  /* ===== 泠-142 UI 浅墨底衬：华文行楷文字垫一道淡墨刷痕（横向控件横痕 / 竖排菜单竖痕）。
+   * 纯静态 background-image，file:// 直显、零伪元素冲突、零运动。墨痕 alpha≤66 不压字。
+   * 泠-142 二改：刷痕只垫在文字自身宽度内，不铺满整行容器（旧 100%100% 把滑杆区也盖住、显僵硬）。
+   * inline 文字按自身尺寸自适应；block 标题/tab 用固定像素宽刷痕靠左，保持笔触比例。 */
+  .menu-item {
+    background-image: url("assets/ink/ui-ink-wash-v.png");
+    background-repeat: no-repeat; background-position: center center; background-size: 100% 100%;
+  }
+  .set-tab {
+    background-image: url("assets/ink/ui-ink-wash.png");
+    background-repeat: no-repeat; background-position: 16px 62%; background-size: 150px 56%;
+  }
+  .set-page h3 {
+    background-image: url("assets/ink/ui-ink-wash.png");
+    background-repeat: no-repeat; background-position: left 70%; background-size: 300px 58%;
+  }
+  .set-page .sp-sub {
+    background-image: url("assets/ink/ui-ink-wash.png");
+    background-repeat: no-repeat; background-position: left center; background-size: 420px 90%;
+  }
+  .settings-row label, .settings-row .lang-value, .settings-row .sp-val,
+  .set-foot .set-hint, .version, .menu-item .note {
+    background-image: url("assets/ink/ui-ink-wash.png");
+    background-repeat: no-repeat; background-position: center center; background-size: 100% 100%;
+  }
+
+  /* ===== 泠-144 UI 底衬两处收口（2026-12-03） =====
+   * ① 园门选模式界面不要底图：.menu-item / .menu-item .note 撤掉泠-142 竖/横刷痕。
+   * ② 设置页 tab hover 由「另浮一团椭圆墨晕」改为「本字底下的刷痕再叠一层 → 底图加深」：
+   *    ::after 铺满本体、background 定位/尺寸与本体底图逐像素重合，hover 只动 opacity（守单重运动）。
+   * 泠-142 / 泠-121 / 泠-127 原规则留文本，本块覆盖。 */
+  .menu-item { background-image: none; }
+  .menu-item .note { background-image: none; }
+  #settings-screen .set-tab::after {
+    inset: 0; width: auto; height: auto; transform: none;
+    z-index: -1; pointer-events: none;
+    background: url("assets/ink/ui-ink-wash.png") 16px 62% / 150px 56% no-repeat;
+    opacity: 0; transition: opacity .35s ease;
+  }
+  #settings-screen .set-tab:hover::after,
+  #settings-screen .set-tab:focus-visible::after { opacity: 1; }
+
+  /* ===== 泠-170 主页面精修 · 撤常驻刷痕（2026-12-06） =====
+   * 泠-142 给设置页所有文字常驻垫 ui-ink-wash.png。1920×1080 实拍暴露两个硬伤：
+   *   ① 刷痕是一条右端带尖角、边界清晰的灰横条（标题 300px / 说明 420px / tab 150px），
+   *      看起来像涂改液抹过或划掉的字，不像洇墨——常驻态越看越脏，正是「差些意思」的大头；
+   *   ② 宽度写死 150/300/420px 不随字数伸缩（"·打谱"整段露在条外），违反 U4 文本贴合。
+   * 用户原始规范只要求「hover 的墨色底适配文本」，从未要求常驻底衬——撤常驻、只留 hover
+   * 浮出，回到规范本意。泠-142 原规则留上方文本勿删，删掉本块即可整块回退。
+   * 泠-144 已撤的 .menu-item / .note 不重复写；语义朱框、印章、焦点环、滑杆一概不动。 */
+  .set-tab, .set-page h3, .set-page .sp-sub,
+  .settings-row label, .settings-row .lang-value, .settings-row .sp-val,
+  .set-foot .set-hint, .version { background-image: none; }
+
+  /* ===== 泠-173 设置 tab 墨底：挂文字 inline box，随字数伸缩 + 提不透明度 =====
+   * 用户验收泠-170：「浮出好，不过不透明度可以再高点，有些的长度有问题」。
+   * 根因：旧墨底是 ::after 铺满按钮、贴图写死 150px，两字项与「风雅·打谱」同宽 →
+   * 两字项墨底拖长、四字项盖不住，违反 U4「墨底贴文本、横排宽随字数」。
+   * 本轮在 HTML 把主字包 .tab-word（note 留在外面），墨底挂它的 ::after 并
+   * background-size:100% 100%——宽度严格等于本字 inline box、字数变化自动跟着走。
+   * 峰值 .7 → .92；仍只动 opacity。旧按钮级 ::after 规则留文本，本块覆盖。 */
+  #settings-screen .set-tab::after { content: none; }   /* 关掉旧的铺满按钮墨底 */
+  .set-tab .tab-word { position: relative; isolation: isolate; }
+  .set-tab .tab-word::after {
+    content: ''; position: absolute; inset: -6px -9px; z-index: -1; pointer-events: none;
+    background: url("assets/ink/ui-ink-wash.png") center center / 100% 100% no-repeat;
+    opacity: 0; transition: opacity .35s ease;
+  }
+  .set-tab:hover .tab-word::after,
+  .set-tab:focus-visible .tab-word::after { opacity: .92; }
+
+  /* ===== 泠-173 滑杆 thumb hover：矩形光环 → 圆形墨晕 =====
+   * 用户验收泠-170：「音量等处的操纵杆的 hover 目前是矩形，不好看」。
+   * 根因：thumb 是 30×30 方盒（border-radius:0），box-shadow 扩散就成方框。
+   * 墨珠贴图本身近圆（48×48 不规则墨点），设 border-radius:50% 裁掉透明四角不损形，
+   * box-shadow 随之变圆形墨晕；压低 alpha 免得像发光圈。只动 box-shadow，守单重运动。 */
+  /* 注意：webkit / moz 伪元素必须拆成独立规则——选择器列表里混入浏览器不认的
+   * ::-moz-range-thumb 会让 Chromium 丢弃整条规则（泠-173 实拍踩坑）。 */
+  .settings-row input[type="range"]::-webkit-slider-thumb,
+  .tune-row input[type="range"]::-webkit-slider-thumb { border-radius: 50%; }
+  .settings-row input[type="range"]::-moz-range-thumb,
+  .tune-row input[type="range"]::-moz-range-thumb { border-radius: 50%; }
+  #settings-screen .settings-row input[type="range"]:hover::-webkit-slider-thumb,
+  #settings-screen .settings-row input[type="range"]:focus-visible::-webkit-slider-thumb,
+  .settings-row input[type="range"]:hover::-webkit-slider-thumb,
+  .settings-row input[type="range"]:focus-visible::-webkit-slider-thumb,
+  .tune-row input[type="range"]:hover::-webkit-slider-thumb,
+  .tune-row input[type="range"]:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 7px rgba(38,34,28,.12);
+  }
+  #settings-screen .settings-row input[type="range"]:hover::-moz-range-thumb,
+  .settings-row input[type="range"]:hover::-moz-range-thumb,
+  .tune-row input[type="range"]:hover::-moz-range-thumb {
+    box-shadow: 0 0 0 7px rgba(38,34,28,.12);
+  }
+  .settings-row input[type="range"]:active::-webkit-slider-thumb,
+  .tune-row input[type="range"]:active::-webkit-slider-thumb {
+    box-shadow: 0 0 0 10px rgba(38,34,28,.18);
+  }
+  .settings-row input[type="range"]:active::-moz-range-thumb,
+  .tune-row input[type="range"]:active::-moz-range-thumb {
+    box-shadow: 0 0 0 10px rgba(38,34,28,.18);
+  }
+</style>
+</head>
+<body>
+<!-- 跨页墨幕接力层（仅带 enter=1 的首帧可见；返回园门时由 to-index 短暂盖墨） -->
+<div id="handoff-solid"></div>
+<div id="handoff-dissolve"></div>
+<div id="stage">
+  <div id="paper"></div>
+  <div id="wash-layer"></div>
+
+  <!-- 幕一 · 标题 -->
+  <section id="act-title" class="act is-active">
+    <!-- 入场墨晕视频：触手墨云从墨点晕开、播到最浓帧定格常驻（不循环，解决消散过快）；
+   * 衬在泠墨二字下方、multiply 去白底。播放/定格由 index.js 控制（2026-11-30）。 -->
+    <video id="title-ink-video" muted playsinline preload="auto"
+           src="assets/transition/ink-title.mp4"></video>
+    <div id="title-stack">
+      <div id="title-ling" class="title-char"></div>
+      <div id="title-mo" class="title-char"></div>
+    </div>
+    <div class="subtitle">lingmò</div>
+    <div id="seal-title" class="seal">泠墨</div>
+    <div class="hint" id="hint">任意键入园</div>
+  </section>
+
+  <!-- 幕二 · 目录 -->
+  <section id="act-menu" class="act">
+    <div class="ticket" id="ticket">
+      <span class="ticket-char ticket-ling"></span>
+      <span class="ticket-char ticket-mo"></span>
+      <span class="seal seal-small">印</span>
+    </div>
+    <nav class="menu" id="menu" aria-label="园门目录"></nav>
+
+    <!-- 旧版 620px 小设置面板 DOM 保留为文本，勿删（新版全屏 #settings-screen 见 #stage 之后）：
+    <div id="settings-panel" role="dialog" aria-label="全局设置">
+      <div class="settings-row">
+        <label for="set-entrance">入场动画</label>
+        <input type="checkbox" id="set-entrance">
+      </div>
+      <div class="settings-row">
+        <label for="set-volume">音量</label>
+        <input type="range" id="set-volume" min="0" max="1" step="0.05">
+      </div>
+      <div class="settings-row">
+        <span>语言</span><span class="lang-value" id="set-lang">简体中文</span>
+      </div>
+      <div class="version" id="version-text">泠墨 v0.1.0</div>
+    </div>
+    -->
+  </section>
+
+  <!-- 幕三 · 文房（泠-180）：园门目录只见「文房」，点入后再选推敲 / 研墨。
+   * 子幕内两项复用 .menu-item 竖排基因，点击仍走 enterChart 扬幕接力。 -->
+  <section id="act-wenfang" class="act">
+    <div class="wf-head">文房</div>
+    <nav class="wf-menu" id="wenfang-menu" aria-label="文房 · 器物"></nav>
+    <div class="wf-back" id="wenfang-back" tabindex="0" role="button">Esc 归园门</div>
+  </section>
+
+</div>
+
+<!-- 全屏设置大页（类 Java MC Esc）：body 级 fixed，不随 #stage 缩放。
+     左 = 分区目录，右 = 该分区设置项；园门含全局 + 三模式分区，模式页只挂本模式分区。 -->
+<div id="settings-screen" role="dialog" aria-label="设置">
+  <div id="settings-sheet">
+    <nav id="settings-nav">
+      <div class="sn-title">设</div>
+      <button type="button" class="set-tab is-active" data-page="page-global"><span class="tab-word">总纲</span></button>
+      <button type="button" class="set-tab" data-page="page-fengya"><span class="tab-word">风雅</span><span class="sn-note">· 打谱</span></button>
+      <button type="button" class="set-tab" data-page="page-feibai"><span class="tab-word">飞白</span><span class="sn-note">· 未启</span></button>
+      <button type="button" class="set-tab" data-page="page-danqing"><span class="tab-word">丹青</span><span class="sn-note">· 未启</span></button>
+    </nav>
+    <div id="settings-body">
+      <section class="set-page is-active" id="page-global">
+        <h3>总纲</h3>
+        <div class="sp-sub">关乎此器与此处，诸模式通用</div>
+        <div class="settings-row">
+          <label for="set-entrance">入场动画</label>
+          <span class="ink-check"><input type="checkbox" id="set-entrance"></span>
+        </div>
+        <div class="settings-row">
+          <label for="set-volume">音量</label>
+          <input type="range" id="set-volume" min="0" max="1" step="0.05">
+          <span class="sp-val" id="set-volume-val">80%</span>
+        </div>
+        <div class="settings-row">
+          <span>语言</span><span class="lang-value" id="set-lang">简体中文</span>
+        </div>
+        <div class="set-foot">
+          <span class="set-hint">Esc 收起此卷</span>
+          <span class="version" id="version-text">泠墨 v0.1.0</span>
+        </div>
+      </section>
+      <section class="set-page" id="page-fengya">
+        <h3>风雅</h3>
+        <div class="sp-sub">打谱专属 · 落键分界 lingmo.fengya.*</div>
+        <div class="settings-row">
+          <label for="set-flow">流速</label>
+          <input type="range" id="set-flow" min="0.5" max="1.5" step="0.1">
+          <span class="sp-val" id="set-flow-val">1.0×</span>
+        </div>
+        <div class="settings-row">
+          <label for="set-calib">延迟校准</label>
+          <input type="range" id="set-calib" min="-300" max="300" step="10">
+          <span class="sp-val" id="set-calib-val">0 ms</span>
+        </div>
+        <div class="set-foot"><span class="set-hint">与局内「搁笔」所见同一数值</span></div>
+      </section>
+      <section class="set-page" id="page-feibai">
+        <h3>飞白</h3>
+        <div class="sp-sub">未启 · 无可调项</div>
+        <div class="settings-row is-disabled"><span>滚动成色</span><span class="sp-val">待启</span></div>
+        <div class="settings-row is-disabled"><span>成色阈值</span><span class="sp-val">待启</span></div>
+        <div class="set-foot"><span class="set-hint">此道未开，设置待 v1.0</span></div>
+      </section>
+      <section class="set-page" id="page-danqing">
+        <h3>丹青</h3>
+        <div class="sp-sub">未启 · 无可调项</div>
+        <div class="settings-row is-disabled"><span>设色</span><span class="sp-val">待启</span></div>
+        <div class="set-foot"><span class="set-hint">此道未开，设置待 v0.3</span></div>
+      </section>
+      <!-- 泠-131：子页转场落定后晕开的浓墨（俯视，无下落；纯演出层）。
+           摊数/形状/位置/尺寸/错峰全由 JS 随机注入；静态 3 摊留文本便于回退：
+           <i class="bloom b1"></i><i class="bloom b2"></i><i class="bloom b3"></i> -->
+      <div class="set-drops" id="set-drops" aria-hidden="true"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 墨向转场层（2026-11-30 第 24 轮 · 点扩散版）：
+     #ink-spread = 墨花本体（原片取帧的静态透明图），只做整体缩放：一点 → 铺满视口；
+     #ink-solid  = 垫底墨，铺满前后合拢，保证整屏 100% 浓度；
+     #ink-dissolve = V3 退场墨散（2026-12-01），全墨遮蔽下接管，斑驳扩散化开。
+     单一运动（transform / opacity），无视频播放、无滤镜重算 → 不会抽动。 -->
+<div id="ink-spread"></div>
+<div id="ink-solid"></div>
+<div id="ink-dissolve"></div>
+
+<!-- 印章噪声残边滤镜（内联，无网络请求） -->
+<svg class="defs-only" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <filter id="seal-rough">
+    <feTurbulence type="fractalNoise" baseFrequency="0.55" numOctaves="2" seed="7" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
+
+<!-- 脚本清单 = 唯一顺序真源（泠-63.3）：engine 七件 → data/* → 页面脚本 -->
+<script src="engine/lingmo.js"></script>
+<script src="engine/config.js"></script>
+<script src="engine/storage.js"></script>
+<script src="engine/judge.js"></script>
+<script src="engine/audio.js"></script>
+<script src="engine/clock.js"></script>
+<script src="engine/input.js"></script>
+<!-- data/* 段：data/strokes-title.js 由美术线另行交付；未到位时按泠-72.3 降级，不引用不存在的脚本 -->
+<script src="index.js"></script>
+</body>
+</html>

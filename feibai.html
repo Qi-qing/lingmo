@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<!-- 泠墨 · feibai.html —— 飞白摹档（泠-157 重做 → 泠-186 恢复律动锚点判定）
+     玩法（泠-186 按用户裁决恢复设计稿 §1.3）：跟着国乐写「永」，判「在不在对的时刻到达这个点」——
+     每笔起 / 顿 / 收锚点带绝对时刻 t，用 Judge.hit 的 50/120/400 窗判 timing；轨迹偏离与段速只定成色、不判级。
+     编辑器那条 path 折线是**判定数据**，画面不显示；内置「永」只垫颜体名帖贴图，研墨推送谱垫其垫图。
+     音乐为唯一时基（Clock 绑 <audio>.currentTime，泠-164 校零）；内置谱 songs/yong.mp3（古琴，13.2s）。
+     起笔幕列「内置永 + 研墨推送谱」择帖；一键推送由研墨写入 localStorage 关卡库。
+     界面只留纸、名帖、笔迹、笔锋即墨表、一枚印；米字格 / 锚点圈 / 骨骼线 / 仪表盘全撤。
+     泠-153 入园门正式导航：园门点「飞白」经「扬」转场进来（?enter=1 接播墨散）；
+     双击 feibai.html 直达仍保留（无 enter 参数则直接进起笔幕）。
+     纯 file://：零 fetch / 零 XHR / 零外链 / 零 module / 零构建。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>泠墨 · 飞白 · 摹永</title>
+<script>
+/* 跨页墨幕接力（同风雅 / 园门，泠-153）：带 enter=1 打开时首帧盖全墨、接播退场。 */
+if (/[?&]enter=1(?:&|$)/.test(location.search)) document.documentElement.className += ' ink-enter';
+</script>
+<style>
+  :root {
+    --paper: #F5F0E6; --jiao: #26221C; --nong: #433D33; --zhong: #665E4F;
+    --dan: #948B79; --qing: #B3AA97; --seal: #B02E23; --gold: #C9A34E;
+    --font-xingkai: "华文行楷", "STXingkai", "STXingkai SC", "Xingkai SC", "Zhi Mang Xing", serif;
+    --font-brush: "Zhi Mang Xing", var(--font-xingkai);
+    --font-kai: var(--font-xingkai);
+    --font-ui: var(--font-xingkai);
+    --font-ink: "LXGW WenKai", "霞鹜文楷", var(--font-xingkai);
+    --font-pinyin: "LXGW Pinyin", var(--font-xingkai);
+  }
+  * { box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #221F1A; }
+  body { font-family: var(--font-ui); -webkit-user-select: none; user-select: none; }
+
+  #stage {
+    position: absolute; left: 50%; top: 50%;
+    width: 1920px; height: 1080px;
+    transform: translate(-50%, -50%) scale(1);
+    transform-origin: center center;
+    background: var(--paper); overflow: hidden;
+    box-shadow: 0 0 120px rgba(0,0,0,.55);
+  }
+  #stage::before {
+    content: ''; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at 50% 42%, rgba(255,255,255,.32) 0%, rgba(255,255,255,0) 66%);
+  }
+  .act { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity .45s ease; }
+  .act.is-active { opacity: 1; visibility: visible; }
+
+  /* 按钮：就几个字，无框无底无扫线 */
+  .btn {
+    font-family: var(--font-ui); font-size: 23px; letter-spacing: .18em;
+    color: var(--zhong); background: transparent; border: 0;
+    padding: 10px 22px; cursor: pointer; transition: color .2s ease;
+  }
+  .btn:hover, .btn:focus-visible { color: var(--seal); outline: none; }
+
+  /* ---- 起笔 ---- */
+  #act-intro { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #act-intro .title { font-family: var(--font-brush); font-size: 76px; color: var(--jiao); letter-spacing: .22em; }
+  #act-intro .sub { font-size: 23px; color: var(--dan); letter-spacing: .2em; margin-top: 2px; }
+  #act-intro .hint { font-size: 20px; color: var(--qing); letter-spacing: .14em; margin-top: 30px; }
+  /* 择帖（泠-186）：内置「永」+ 研墨推送谱并列；竖排墨字按钮，选中朱色，零框零底。 */
+  #chart-pick { display: flex; gap: 18px; margin-top: 16px; flex-wrap: wrap; justify-content: center; max-width: 900px; }
+  .pick-item {
+    font-family: var(--font-ui); font-size: 27px; color: var(--zhong); background: transparent;
+    border: 0; padding: 6px 14px; cursor: pointer; letter-spacing: .1em; transition: color .2s ease;
+    position: relative;
+  }
+  .pick-item:hover, .pick-item:focus-visible { color: var(--jiao); outline: none; }
+  .pick-item.is-on { color: var(--seal); }
+  .pick-item.is-on::after {
+    content: ''; position: absolute; left: 14px; right: 14px; bottom: -2px; height: 2px;
+    background: var(--seal); opacity: .55;
+  }
+  .pick-item .pick-note { font-size: 14px; color: var(--qing); margin-left: 6px; letter-spacing: 0; }
+  #audio-note { font-size: 15px; color: var(--qing); letter-spacing: .08em; margin-top: 10px; min-height: 20px; }
+  #act-intro .actions { display: flex; gap: 12px; margin-top: 18px; }
+
+  /* ---- 临写：一张纸、一本字帖、一支笔 ---- */
+  #paper-area {
+    position: absolute; left: 460px; top: 150px; width: 1000px; height: 780px;
+    cursor: crosshair; touch-action: none;
+  }
+  #guide-layer, #ink-layer { position: absolute; inset: 0; pointer-events: none; }
+  /* 名帖（泠-186）：画面只显示名帖贴图，编辑器 path 折线**永久隐藏**——那是判定数据，不是画面。
+     内置「永」= 颜体名帖；研墨推送谱 = 其本地垫图（推送时随谱带出 dataURL）。无贴图则不画骨骼，留白。 */
+  #copybook-tie {
+    position: absolute; inset: 0; width: 1000px; height: 780px;
+    pointer-events: none; opacity: 0; transition: opacity .45s ease;
+  }
+  .has-tie #copybook-tie { opacity: 1; }
+  /* 判定 path 永不可见：无论内置 / 推送 / 草稿，guide-layer 整层透明（泠-186 用户裁决）。
+     保留 DOM 只为 dev/CDP 核查判定数据仍在，不参与绘制。 */
+  #guide-layer { opacity: 0 !important; }
+  /* 玩家墨迹（泠-188）：连续笔锋墨形是闭合 <path fill>，非四档分段描边；
+     .written-path 只留线帽/转角（兼容旧查），墨形靠 .ink-shape 关描边、颜色走 inline fill。 */
+  .written-path { stroke-linecap: round; stroke-linejoin: round; }
+  .ink-shape { stroke: none; }
+  /* 笔锋即墨表（设计通报 §7.1）：信息长在笔尖上，不另浮 HUD / 光晕。
+   * 充沛=乌亮饱满+悬墨珠 → 渐耗=暗淡毫散 → 枯笔=灰+分叉 → 墨尽=一无所有。
+   * 只切 transform / opacity / 颜色（静态样式切换，非逐帧动画，守单重运动铁律）。 */
+  #brush {
+    position: absolute; width: 13px; height: 13px; transform: translate(-50%, -50%) scale(1);
+    border-radius: 50%; background: var(--jiao); opacity: 0; pointer-events: none;
+    transition: transform .18s ease, opacity .18s ease, background-color .18s ease;
+  }
+  #brush::before, #brush::after {
+    content: ''; position: absolute; border-radius: 50%; opacity: 0;
+    transition: opacity .18s ease;
+  }
+  /* 悬墨珠：充沛时笔尖下缘一点乌亮 */
+  #brush::before { width: 5px; height: 5px; left: 4px; top: 10px; background: var(--jiao); }
+  /* 枯笔分叉：灰毫两岔 */
+  #brush::after { width: 4px; height: 4px; left: 9px; top: 8px; background: var(--zhong); }
+  #brush.is-visible { opacity: .92; }
+  #brush[data-ink="full"] { transform: translate(-50%, -50%) scale(1); background: var(--jiao); }
+  #brush[data-ink="full"]::before { opacity: 1; }
+  #brush[data-ink="mid"]  { transform: translate(-50%, -50%) scale(.82); background: var(--nong); }
+  #brush[data-ink="dry"]  { transform: translate(-50%, -50%) scale(.66); background: var(--zhong); }
+  #brush[data-ink="dry"]::after  { opacity: 1; }
+  #brush[data-ink="empty"] { transform: translate(-50%, -50%) scale(.35); background: var(--qing); opacity: 0; }
+  #play-progress {
+    position: absolute; left: 0; right: 0; top: 58px; text-align: center;
+    font-family: var(--font-ui); font-size: 21px; color: var(--dan); letter-spacing: .24em;
+  }
+  #inkpot {
+    position: absolute; right: 34px; bottom: 30px; width: 26px; height: 26px;
+    border-radius: 50%; background: rgba(38,34,28,.55); cursor: pointer;
+  }
+  #inkpot::after {
+    content: '蘸墨'; position: absolute; right: 32px; top: 2px; white-space: nowrap;
+    font-size: 15px; color: var(--qing); letter-spacing: .1em;
+  }
+
+  /* ---- 收笔：你写的字 + 一枚印 ---- */
+  #act-result { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #fb-result-glyph { width: 520px; height: 405px; }
+  #fb-result-word { font-family: var(--font-brush); font-size: 27px; color: var(--dan); letter-spacing: .2em; margin-top: 2px; }
+  #fb-result-seal {
+    width: 84px; height: 84px; margin-top: 18px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-brush); font-size: 40px; color: var(--gold);
+    border: 3px solid var(--gold); border-radius: 5px; transform: rotate(-5deg);
+  }
+  #fb-result-seal[data-se="黑"] { color: var(--jiao); border-color: var(--jiao); }
+  #fb-result-seal[data-se="红"] { color: var(--seal); border-color: var(--seal); }
+  #fb-result-seal[data-fail="1"] { color: var(--qing); border-color: var(--qing); font-size: 30px; }
+  #fb-result-actions { display: flex; gap: 14px; margin-top: 26px; }
+
+  /* body 级墨幕（跨页接力 + 归园，泠-153） */
+  #handoff-solid, #handoff-dissolve {
+    position: fixed; inset: 0; pointer-events: none; opacity: 0; background-color: #17140f;
+  }
+  #handoff-solid { z-index: 98; background-image: url(assets/transition/ink-solid.png); background-size: 100% 100%; }
+  #handoff-dissolve {
+    z-index: 99; background-image: url(assets/transition/ink-dissolve-v4.png);
+    background-size: 100% 100%; transform-origin: 50% 50%; will-change: transform, opacity;
+  }
+  html.ink-enter #handoff-solid { animation: handoff-solid-out 620ms linear both; }
+  html.ink-enter #handoff-dissolve { animation: handoff-dissolve-out 620ms linear both; }
+  @keyframes handoff-solid-out { 0%, 26% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes handoff-dissolve-out {
+    0%, 26% { opacity: 1; transform: scale(1); }
+    42%     { opacity: 1; transform: scale(1.03); }
+    100%    { opacity: 0; transform: scale(1.62); }
+  }
+  #handoff-solid.to-index { animation: fb-to-index .3s linear both; }
+  @keyframes fb-to-index { 0% { opacity: 0; } 100% { opacity: 1; } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="handoff-solid"></div>
+<div id="handoff-dissolve"></div>
+
+<div id="stage">
+  <section id="act-intro" class="act is-active">
+    <div class="title">飞白</div>
+    <div class="sub" id="fb-intro-sub">永字八法 · 摹</div>
+    <div class="hint">听着曲子，在拍上写到帖里的点</div>
+    <div id="chart-pick"></div>
+    <div id="audio-note"></div>
+    <div class="actions">
+      <button type="button" class="btn" id="btn-start">起笔</button>
+      <button type="button" class="btn" id="btn-home-intro">归园</button>
+    </div>
+  </section>
+
+  <section id="act-play" class="act">
+    <div id="play-progress">侧</div>
+    <div id="paper-area">
+      <img id="copybook-tie" src="assets/ui/feibai-copybook-yong.png" alt="临摹字帖：永">
+      <div id="guide-layer"></div>
+      <div id="ink-layer"></div>
+      <div id="brush"></div>
+      <div id="inkpot" title="提笔蘸墨"></div>
+    </div>
+  </section>
+
+  <section id="act-result" class="act">
+    <div id="fb-result-glyph"></div>
+    <div id="fb-result-word"></div>
+    <div id="fb-result-seal"></div>
+    <div id="fb-result-actions">
+      <button type="button" class="btn" id="btn-save">存</button>
+      <button type="button" class="btn" id="btn-again">再摹</button>
+      <button type="button" class="btn" id="btn-home">归园</button>
+    </div>
+  </section>
+</div>
+
+<canvas id="export-canvas" width="1200" height="900" hidden></canvas>
+
+<!-- 脚本清单 = 唯一顺序真源（泠-63.3） -->
+<script src="engine/lingmo.js"></script>
+<script src="engine/config.js"></script>
+<script src="engine/storage.js"></script>
+<script src="engine/judge.js"></script>
+<script src="engine/audio.js"></script>
+<script src="engine/clock.js"></script>
+<script src="engine/input.js"></script>
+<script src="data/glyph-yong.js"></script>
+<script src="data/validator.js"></script>
+<script src="feibai.js"></script>
+</body>
+</html>

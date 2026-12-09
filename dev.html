@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<!-- 泠墨 · dev.html —— 冒烟页（开发专用）
+     泠-63.1 纪律：不进选单导航、不进发布包。纯 file:// 可跑：无服务器、无网络请求、无构建。
+     断言三组：① 命名空间槽位齐全；② config 合并链（关卡覆盖 > 难度配置 > 默认）；
+     ③ judge 判定原语用例（Perfect/Good/Miss 边界各一、EARLY 分区、窗口外不误判、expire 双态）。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>泠墨 · 冒烟页（开发专用）</title>
+<style>
+  :root {
+    --ink: #1c1e22;
+    --paper: #e8e4da;
+    --mist: #8a877e;
+    --ok: #9fe1c4;
+    --bad: #f0b0b0;
+    --okbg: #17302a;
+    --badbg: #3a2222;
+    --wash: #2a2d33;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--ink);
+    color: var(--paper);
+    font-family: Consolas, "Microsoft YaHei", monospace;
+    padding: 32px 40px;
+    font-size: 14px;
+    line-height: 1.7;
+  }
+  h1 { font-size: 20px; font-weight: 500; margin-bottom: 2px; }
+  .sub { color: var(--mist); font-size: 12px; margin-bottom: 18px; }
+  h2 { font-size: 14px; font-weight: 500; margin: 20px 0 6px; color: var(--mist); }
+  .case { max-width: 680px; padding: 3px 10px; border-radius: 4px; }
+  .case.fail { background: var(--badbg); color: var(--bad); }
+  .case .mark-ok { color: var(--ok); }
+  .case .mark-bad { color: var(--bad); font-weight: 500; }
+  .banner { margin-top: 26px; padding: 12px 16px; border-radius: 8px; max-width: 680px; font-size: 15px; }
+  .banner.all-ok { background: var(--okbg); color: var(--ok); }
+  .banner.any-fail { background: var(--badbg); color: var(--bad); }
+</style>
+</head>
+<body>
+<h1>泠墨 v0.2 · 冒烟页</h1>
+<div class="sub">开发专用 · 不进选单导航 · 不进发布包 · 纯 file://（无服务器 / 无网络 / 无构建）</div>
+
+<h2>① 命名空间槽位断言</h2>
+<div id="slots"></div>
+
+<h2>② config 合并链（关卡覆盖 &gt; 难度配置 &gt; 默认）</h2>
+<div id="config"></div>
+
+<h2>③ judge 判定原语用例</h2>
+<div id="judge"></div>
+
+<div id="banner" class="banner"></div>
+
+<!-- 脚本清单 = 唯一顺序真源（泠-63.3）：lingmo → config → storage → judge → audio → clock → input -->
+<script src="engine/lingmo.js"></script>
+<script src="engine/config.js"></script>
+<script src="engine/storage.js"></script>
+<script src="engine/judge.js"></script>
+<script src="engine/audio.js"></script>
+<script src="engine/clock.js"></script>
+<script src="engine/input.js"></script>
+<!-- v0.2 期末：data/* 内置数据走 script 标签通道（零 fetch），次序在引擎之后、页面脚本之前 -->
+<script src="data/poem-jingyesi.js"></script>
+<script src="data/validator.js"></script>
+<script src="data/keyrows.js"></script>
+<script src="data/glyph-yong.js"></script>
+<script src="data/tuiqiao-core.js"></script>
+<script src="data/moxi-core.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var passed = 0;
+  var failed = 0;
+
+  function row(host, name, ok, detail) {
+    if (ok) passed++; else failed++;
+    var div = document.createElement('div');
+    div.className = 'case' + (ok ? '' : ' fail');
+    div.innerHTML = '<span class="' + (ok ? 'mark-ok' : 'mark-bad') + '">' +
+      (ok ? '[通过]' : '[失败]') + '</span> ' + name +
+      (ok || !detail ? '' : ' —— ' + detail);
+    host.appendChild(div);
+  }
+
+  function check(host, name, fn) {
+    var ok = false, detail = '';
+    try {
+      var r = fn();
+      ok = r === true || (r && r.ok === true);
+      if (!ok) detail = (r && r.why) ? r.why : '（返回值非真）';
+    } catch (e) {
+      ok = false;
+      detail = '异常: ' + (e && e.message);
+    }
+    row(host, name, ok, detail);
+  }
+
+  /* ---------- ① 槽位断言 ---------- */
+  var slots = document.getElementById('slots');
+  var V = Lingmo.Judge.VERDICT;
+  var O = Lingmo.Judge.ORIGIN;
+
+  check(slots, 'Lingmo 存在且带版本号（Lingmo.version）', function () {
+    return Lingmo && typeof Lingmo.version === 'string' && Lingmo.version.length > 0;
+  });
+  check(slots, 'Lingmo.assertSlots() 槽位齐全（六槽位一个不少）', function () {
+    var r = Lingmo.assertSlots();
+    return r.ok === true ? true : { ok: false, why: '缺: ' + r.missing.join(', ') };
+  });
+  /* 〔v0.2 时态订正〕v0.0 时无内置数据；期末已交 data/poem-jingyesi.js + data/validator.js，
+   * 故本条由「Data 未定义不算缺」改为「Poems / Validator 已内置」，数量不变。 */
+  check(slots, 'Lingmo.Data.Poems / Validator 已内置（v0.2 期末，script 标签通道零 fetch）', function () {
+    return !!(Lingmo.Data && Lingmo.Data.Poems && Lingmo.Data.Validator);
+  });
+
+  /* ---------- ② config 合并链 ---------- */
+  var cfgHost = document.getElementById('config');
+
+  check(cfgHost, 'resolve() 无覆盖时取默认（perfect=50 / good=120 / early=400，暂定值）', function () {
+    var c = Lingmo.Config.resolve();
+    return c.judge.perfect === 50 && c.judge.good === 120 && c.judge.early === 400;
+  });
+  check(cfgHost, '难度配置覆盖默认（tweak: good 120→100）', function () {
+    var c = Lingmo.Config.resolve(null, { judge: { good: 100 } });
+    return c.judge.good === 100 && c.judge.perfect === 50 && c.judge.early === 400;
+  });
+  check(cfgHost, '关卡覆盖赢难度、难度赢默认（level 30 vs 难度 40 vs 默认 50）', function () {
+    var c = Lingmo.Config.resolve({ judge: { perfect: 30 } }, { judge: { perfect: 40 } });
+    return c.judge.perfect === 30;
+  });
+  check(cfgHost, 'resolve 不污染 DEFAULTS（连续两次 resolve 结果一致）', function () {
+    Lingmo.Config.resolve({ judge: { perfect: 7 } }, { judge: { good: 8 } });
+    var c = Lingmo.Config.resolve();
+    return c.judge.perfect === 50 && c.judge.good === 120 && Lingmo.Config.DEFAULTS.judge.perfect === 50;
+  });
+
+  /* ---------- ③ judge 判定原语 ---------- */
+  var jHost = document.getElementById('judge');
+  var W = Lingmo.Config.resolve().judge; /* 窗口一律从 config 取，本页零魔法数字 */
+  var T = 1000000; /* 固定 note 时刻，测试用例的「时间轴」锚点 */
+
+  function hit(delta) { return Lingmo.Judge.hit(T + delta, T, W); }
+  function expire(delta) { return Lingmo.Judge.expire(T + delta, T, W); }
+
+  check(jHost, 'hit Δ=0 → PERFECT', function () { return hit(0).verdict === V.PERFECT; });
+  check(jHost, 'hit Δ=+' + W.perfect + ' → PERFECT（perfect 边界，含）', function () { return hit(W.perfect).verdict === V.PERFECT; });
+  check(jHost, 'hit Δ=-' + W.perfect + ' → PERFECT（perfect 边界，含）', function () { return hit(-W.perfect).verdict === V.PERFECT; });
+  check(jHost, 'hit Δ=+' + (W.perfect + 1) + ' → GOOD（出 perfect 窗即降级）', function () { return hit(W.perfect + 1).verdict === V.GOOD; });
+  check(jHost, 'hit Δ=+' + W.good + ' → GOOD（good 边界，含）', function () { return hit(W.good).verdict === V.GOOD; });
+  check(jHost, 'hit Δ=-' + W.good + ' → GOOD（good 边界，含）', function () { return hit(-W.good).verdict === V.GOOD; });
+  check(jHost, 'hit Δ=+' + (W.good + 1) + ' → MISS 且 origin=hit（按迟，防御路径）', function () {
+    var r = hit(W.good + 1);
+    return r.verdict === V.MISS && r.origin === O.HIT;
+  });
+  check(jHost, 'hit Δ=-' + (W.good + 1) + ' → EARLY（抢拍判，飞白 v0.0 要用）', function () {
+    return hit(-(W.good + 1)).verdict === V.EARLY;
+  });
+  check(jHost, 'hit Δ=-' + W.early + ' → EARLY（early 边界，含）', function () { return hit(-W.early).verdict === V.EARLY; });
+  check(jHost, 'hit Δ=-' + (W.early + 1) + ' → NONE（窗口未开：不判级、不消耗、不误判）', function () {
+    return hit(-(W.early + 1)).verdict === V.NONE;
+  });
+  check(jHost, 'expire Δ=' + W.good + ' → NONE（还活着，时钟不收）', function () { return expire(W.good).verdict === V.NONE; });
+  check(jHost, 'expire Δ=' + (W.good + 1) + ' → MISS 且 origin=expire（漏按，时钟收走）', function () {
+    var r = expire(W.good + 1);
+    return r.verdict === V.MISS && r.origin === O.EXPIRE;
+  });
+  check(jHost, '纯函数：同参数连打两次结果完全一致（judge 零状态）', function () {
+    var a = hit(30), b = hit(30);
+    return a.verdict === b.verdict && a.deltaMs === b.deltaMs &&
+      (a.origin || null) === (b.origin || null);
+  });
+  check(jHost, '窗口全由参数决定：自定义窗 {10,20,30} 下 Δ=25 → MISS（证明不吃 config、无内藏数值）', function () {
+    var r = Lingmo.Judge.hit(T + 25, T, { perfect: 10, good: 20, early: 30 });
+    return r.verdict === V.MISS;
+  });
+
+  /* ---------- ④ v0.1 全局框架配置（config.ui / palette / Storage 三键） ---------- */
+  var uiTitle = document.createElement('h2');
+  uiTitle.textContent = '④ v0.1 全局框架配置（config.ui / palette / Storage）';
+  var uiHost = document.createElement('div');
+  var bannerAnchor = document.getElementById('banner');
+  document.body.insertBefore(uiTitle, bannerAnchor);
+  document.body.insertBefore(uiHost, bannerAnchor);
+  var UI = Lingmo.Config.ui;
+
+  check(uiHost, 'Lingmo.Config.ui 存在（泠-70 / 设计稿 §3.2 字段名定死）', function () {
+    return !!UI && typeof UI === 'object';
+  });
+  check(uiHost, 'ui 段演出参数齐全且为定值（扬 1s 豁免 / 抑 0.3s / 设置 0.5s / 子页 0.24+0.26s / hover 400ms / 撞击 300ms）', function () {
+    return UI.transitionRiseMs === 1000 && UI.transitionSinkMs === 300 &&
+      UI.transitionSettingsMs === 500 && UI.transitionSubpageOutMs === 240 &&
+      UI.transitionSubpageInMs === 260 && UI.hoverInkMs === 400 && UI.impactBloomMs === 300;
+  });
+  check(uiHost, 'ui 段呼吸底图参数齐全（2 丛 / 20–40s / 0.95–1.08 / 笔顺 2–4s）', function () {
+    return UI.washCount === 2 && UI.washCycleMs[0] === 20000 && UI.washCycleMs[1] === 40000 &&
+      UI.washScale[0] === 0.95 && UI.washScale[1] === 1.08 &&
+      UI.entranceWriteMs[0] === 2000 && UI.entranceWriteMs[1] === 4000;
+  });
+  check(uiHost, 'ui.palette 八色齐全（泠-81：纸焦浓重淡清印金）', function () {
+    var P = UI.palette;
+    if (!P) return false;
+    var keys = ['paper', 'jiao', 'nong', 'zhong', 'dan', 'qing', 'seal', 'gold'];
+    for (var i = 0; i < keys.length; i++) {
+      if (typeof P[keys[i]] !== 'string' || P[keys[i]][0] !== '#') return false;
+    }
+    return P.paper === '#F5F0E6' && P.jiao === '#26221C' && P.qing === '#B3AA97' &&
+      P.seal === '#B02E23' && P.gold === '#C9A34E';
+  });
+  check(uiHost, '五色映射 inkAlpha：焦 1.0 → 清 0.25（泠-20 同图 × alpha）', function () {
+    var a = UI.inkAlpha;
+    return a.jiao === 1.0 && a.nong === 0.8 && a.zhong === 0.6 && a.dan === 0.4 && a.qing === 0.25;
+  });
+  check(uiHost, 'resolve() 带 ui 段且不污染 DEFAULTS（深合并对 ui 同样成立）', function () {
+    var c = Lingmo.Config.resolve({ ui: { hoverInkMs: 999 } });
+    return c.ui.hoverInkMs === 999 && Lingmo.Config.ui.hoverInkMs === 400 &&
+      Lingmo.Config.DEFAULTS.ui.hoverInkMs === 400;
+  });
+  check(uiHost, '判定段零改动：judge 仍 50/120/400（v0.1 不碰判定层，泠-42）', function () {
+    var j = Lingmo.Config.resolve().judge;
+    return j.perfect === 50 && j.good === 120 && j.early === 400;
+  });
+  check(uiHost, 'Storage 全局键读写回路（lingmo.* 键空间，泠-53/58）', function () {
+    var g = Lingmo.Storage.global;
+    g.set('__smoke', { a: 1 });
+    var v = g.get('__smoke');
+    g.remove('__smoke');
+    return v && v.a === 1 && g.get('__smoke') === null;
+  });
+  check(uiHost, 'Storage.keyOf 模式级 / 全局级分界（泠-58）', function () {
+    return Lingmo.Storage.keyOf('feibai', 'calibration') === 'lingmo.feibai.calibration' &&
+      Lingmo.Storage.keyOf(null, 'volume') === 'lingmo.volume';
+  });
+
+  /* ---------- ⑤ v0.2 期末：finals / B 线样例谱 / Validator（交接稿 §4.2） ---------- */
+  var v2Title = document.createElement('h2');
+  v2Title.textContent = '⑤ v0.2 期末：finals / B 线样例谱 / 谱面校验器';
+  var v2Host = document.createElement('div');
+  document.body.insertBefore(v2Title, bannerAnchor);
+  document.body.insertBefore(v2Host, bannerAnchor);
+
+  var FIN = Lingmo.Config.resolve().finals;
+  var VAL = Lingmo.Data.Validator;
+  var POEM = Lingmo.Data.Poems['jingyesi'];
+
+  function cloneChart(o) { return JSON.parse(JSON.stringify(o)); }
+  function vcodes(c) { return VAL.validate(c).errors.map(function (e) { return e.code; }); }
+
+  check(v2Host, 'Config.resolve() 含 finals 段且 finals.ink.max === 100', function () {
+    return !!FIN && FIN.ink.max === 100;
+  });
+  check(v2Host, 'finals.ink 墨量经济四项（失律 −10 / 合律 +4 / 句读 +2 / 枯笔 30）', function () {
+    return FIN.ink.shiLv === -10 && FIN.ink.heLv === 4 &&
+           FIN.ink.judouHe === 2 && FIN.ink.dryAt === 30;
+  });
+  check(v2Host, 'finals.windows 与判定段同值（50/120/400），判定层零改动', function () {
+    return FIN.windows.perfect === 50 && FIN.windows.good === 120 && FIN.windows.early === 400 &&
+           Lingmo.Config.resolve().judge.perfect === 50;
+  });
+  check(v2Host, 'finals 校准 / 流速范围与 rollAvgN（−300~300 / 0.5~1.5 / 3）', function () {
+    return FIN.calibRange[0] === -300 && FIN.calibRange[1] === 300 &&
+           FIN.flowRange[0] === 0.5 && FIN.flowRange[1] === 1.5 && FIN.rollAvgN === 3;
+  });
+  check(v2Host, 'resolve() 关卡覆盖 finals 且不污染 DEFAULTS（合并链）', function () {
+    var c = Lingmo.Config.resolve({ finals: { ink: { max: 7 } } });
+    return c.finals.ink.max === 7 && Lingmo.Config.DEFAULTS.finals.ink.max === 100 &&
+           Lingmo.Config.resolve().finals.ink.max === 100;
+  });
+  check(v2Host, 'Validator 槽位存在且 §3.7 七条 code 齐全', function () {
+    if (!VAL || typeof VAL.validate !== 'function' || !Array.isArray(VAL.CODES)) return false;
+    var need = ['SAME_LANE_GAP', 'COLLISION', 'KEY_INVALID', 'PROJECTION_MISMATCH',
+                'ZI_IDX_INVALID', 'HOLD_INVALID', 'ANCHOR_ORDER'];
+    return need.every(function (k) { return VAL.CODES.indexOf(k) >= 0; });
+  });
+  check(v2Host, '样例谱 Poems[\'jingyesi\'] 存在，zi[] 字组表 = 20 字', function () {
+    return !!POEM && POEM.zi.length === 20;
+  });
+  check(v2Host, '★ B 线：「床」chuang = 6 颗字母 note 指向同一 ziIdx', function () {
+    var g = POEM.notes.filter(function (n) { return n.ziIdx === 0; });
+    return g.length === 6 && g.map(function (n) { return n.key; }).join('') === 'chuang';
+  });
+  check(v2Host, '一字母 note 只有四项 t/key/ziIdx/hold（不混入字级字段）', function () {
+    return POEM.notes.filter(function (n) { return n.key !== ' '; }).every(function (n) {
+      return Object.keys(n).sort().join(',') === 'hold,key,t,ziIdx';
+    });
+  });
+  check(v2Host, '每个字组投影 = 该字全拼（文本 = 谱面投影，不另存 text）', function () {
+    return POEM.zi.every(function (z, i) {
+      return POEM.notes.filter(function (n) { return n.ziIdx === i; })
+        .map(function (n) { return n.key; }).join('') === z.pinyin;
+    });
+  });
+  check(v2Host, 'hold 仅挂 4 处句末韵脚末字母（300ms）', function () {
+    var h = POEM.notes.filter(function (n) { return n.hold > 0; });
+    return h.length === 4 && h.every(function (n) { return n.hold === 300; });
+  });
+  check(v2Host, '句读 4 颗：key 空格 / ziIdx −1 / hold 0 / mark 合法', function () {
+    var j = POEM.notes.filter(function (n) { return n.key === ' '; });
+    return j.length === 4 && j.every(function (n) {
+      return n.ziIdx === -1 && n.hold === 0 && '，。？！'.indexOf(n.mark) >= 0;
+    });
+  });
+  check(v2Host, '★ 样例谱通过 Validator.validate()（M2 前置）', function () {
+    var r = VAL.validate(POEM);
+    return r.ok ? true : { ok: false, why: JSON.stringify(r.errors.slice(0, 3)) };
+  });
+  check(v2Host, 'Validator 只读不写（校验前后谱面 JSON 完全一致）', function () {
+    var before = JSON.stringify(POEM);
+    VAL.validate(POEM);
+    return JSON.stringify(POEM) === before;
+  });
+  check(v2Host, 'COLLISION 可触发（两颗 note 同 t）', function () {
+    var c = cloneChart(POEM); c.notes[1].t = c.notes[0].t;
+    return vcodes(c).indexOf('COLLISION') >= 0;
+  });
+  check(v2Host, 'SAME_LANE_GAP 可触发（间隔 10ms < good 窗）', function () {
+    var c = cloneChart(POEM); c.notes[1].t = c.notes[0].t + 10;
+    return vcodes(c).indexOf('SAME_LANE_GAP') >= 0;
+  });
+  check(v2Host, 'KEY_INVALID 可触发（大写字母）', function () {
+    var c = cloneChart(POEM); c.notes[0].key = 'C';
+    return vcodes(c).indexOf('KEY_INVALID') >= 0;
+  });
+  check(v2Host, 'PROJECTION_MISMATCH 可触发（chuang→zhuang）', function () {
+    var c = cloneChart(POEM); c.notes[0].key = 'z';
+    return vcodes(c).indexOf('PROJECTION_MISMATCH') >= 0;
+  });
+  check(v2Host, 'ZI_IDX_INVALID 可触发（ziIdx 越界）', function () {
+    var c = cloneChart(POEM); c.notes[0].ziIdx = 99;
+    return vcodes(c).indexOf('ZI_IDX_INVALID') >= 0;
+  });
+  check(v2Host, 'ZI_IDX_INVALID 可触发（字组被其他字组插入）', function () {
+    var c = cloneChart(POEM);
+    var moved = c.notes.splice(0, 1)[0];
+    c.notes.splice(9, 0, moved);
+    return vcodes(c).indexOf('ZI_IDX_INVALID') >= 0;
+  });
+  check(v2Host, 'HOLD_INVALID 可触发（hold 后仍同字组）', function () {
+    var c = cloneChart(POEM); c.notes[4].hold = 300;
+    return vcodes(c).indexOf('HOLD_INVALID') >= 0;
+  });
+  check(v2Host, 'ANCHOR_ORDER 可触发（飞白笔序错，期望报错）', function () {
+    var g = { mode: 'feibai', strokes: [
+      { order: 2, anchors: [{ t: 1 }, { t: 2 }], segments: [{ from: 0, to: 1, templateMs: 100 }] }
+    ] };
+    return vcodes(g).indexOf('ANCHOR_ORDER') >= 0;
+  });
+  check(v2Host, '飞白结构合法样本通过校验（分支已就位）', function () {
+    var g = { mode: 'feibai', strokes: [
+      { order: 1, anchors: [{ t: 1 }, { t: 2 }], segments: [{ from: 0, to: 1, templateMs: 100 }] }
+    ] };
+    return VAL.validate(g).ok === true;
+  });
+
+  /* ---------- ⑥ 泠-97：逐字母 0.8s 拍位 / 内置音频规格（第 25 轮） ---------- */
+  var v97Title = document.createElement('h2');
+  v97Title.textContent = '⑥ 逐字母拍位 / 内置音频规格（泠-185 对齐 129BPM 音乐拍网格）';
+  var v97Host = document.createElement('div');
+  document.body.insertBefore(v97Title, bannerAnchor);
+  document.body.insertBefore(v97Host, bannerAnchor);
+
+  check(v97Host, '★ 泠-185 拍网格：74 颗 / bpm129 / 首 1860 / 全部 t 落 465.116ms 网格（±1ms）', function () {
+    var ts = POEM.notes.map(function (n) { return n.t; });
+    var BEAT = 60000 / 129;
+    for (var i = 0; i < ts.length; i++) {
+      if (Math.abs(ts[i] - Math.round(ts[i] / BEAT) * BEAT) > 1) return false;
+    }
+    return ts.length === 74 && ts[0] === 1860 && POEM.bpm === 129;
+  });
+  check(v97Host, '★ 泠-185 末 note 68837ms / 四句读 20000·37674·53953·68837 / 结算点 68957 < 74.4s', function () {
+    var ts = POEM.notes.map(function (n) { return n.t; });
+    var last = ts[ts.length - 1];
+    var jd = POEM.notes.filter(function (n) { return n.key === ' '; })
+      .map(function (n) { return n.t; });
+    return last === 68837 && last + FIN.windows.good === 68957 &&
+           last + FIN.windows.good < 74400 &&
+           jd.join(',') === '20000,37674,53953,68837';
+  });
+  check(v97Host, '★ 泠-185 间隔有疏密：465/930/2326ms 三档，句间 2326 > 字间 930（四句断开）', function () {
+    var ts = POEM.notes.map(function (n) { return n.t; });
+    var gaps = {};
+    for (var i = 1; i < ts.length; i++) {
+      var g = ts[i] - ts[i - 1];
+      gaps[g] = (gaps[g] || 0) + 1;
+    }
+    return (gaps[465] + gaps[466]) > 0 && (gaps[930] + gaps[931]) > 0 &&
+           gaps[2326] === 3; /* 三处句读→下一句首的长留白 */
+  });
+  check(v97Host, 'hold 最晚释放 68207（末 hold 68537 前一字 + 300ms，落在末句读 68837 前）', function () {
+    var e = POEM.notes.filter(function (n) { return n.hold > 0; })
+      .map(function (n) { return n.t + n.hold; });
+    return e.length === 4 && Math.max.apply(null, e) === 68207;
+  });
+  check(v97Host, '内置谱标记 source=builtin / songFile=jingyesi.mp3（泠-87，字段名定死）', function () {
+    return POEM.song.source === 'builtin' && POEM.song.songFile === 'jingyesi.mp3' &&
+           Object.keys(POEM.song).sort().join(',') === 'songFile,songName,source';
+  });
+
+  /* ---------- ⑦ 键盘三行位置 / 归中曲线（泠-104：屏幕外飞入 + 抛物线 / 滚摆线连续归中、水平速度一致） ---------- */
+  var vLaneTitle = document.createElement('h2');
+  vLaneTitle.textContent = '⑦ 键盘三行位置 / 归中曲线 / 美术端接口（data/keyrows.js · 屏幕外飞入）';
+  var vLaneHost = document.createElement('div');
+  document.body.insertBefore(vLaneTitle, bannerAnchor);
+  document.body.insertBefore(vLaneHost, bannerAnchor);
+  var KR = Lingmo.Data.KeyRows;
+  var LAN = FIN.lanes;
+  var SPAWN = LAN.spawnX;
+
+  check(vLaneHost, '★ finals.lanes 数值真源齐备（rows/gapPx/spawnX/curve/convergeAt/power）', function () {
+    return !!LAN && Array.isArray(LAN.rows) && LAN.rows.length === 3 &&
+           LAN.gapPx > 0 && LAN.spawnX > 0 && typeof LAN.curve === 'string' &&
+           LAN.convergeAt > 0 && LAN.convergeAt <= 1 && LAN.power > 0;
+  });
+  check(vLaneHost, '★ 默认归中曲线为抛物线或滚摆线（不再是有平台期的 power）', function () {
+    return LAN.curve === 'parabola' || LAN.curve === 'cycloid';
+  });
+  check(vLaneHost, '★ KeyRows 槽位存在，26 字母全覆盖（同 KD 三行序）', function () {
+    var seen = {};
+    'qwertyuiopasdfghjklzxcvbnm'.split('').forEach(function (ch) {
+      var r = KR.rowOf(ch); seen[r] = (seen[r] || '') + ch;
+    });
+    return seen[0] === 'qwertyuiop' && seen[1] === 'asdfghjkl' && seen[2] === 'zxcvbnm';
+  });
+  check(vLaneHost, '★ 句读 / 未知 / 多字符一律归中央轨迹线（rowOf = -1，offsetY = 0）', function () {
+    return KR.rowOf(' ') === -1 && KR.rowOf('!') === -1 && KR.rowOf('ch') === -1 &&
+           KR.offsetY(' ', 0, LAN) === 0 && KR.offsetY('!', 0, LAN) === 0;
+  });
+  check(vLaneHost, '★ 远端生成点 p=0 完全展开：顶 -gap / 中 0 / 底 +gap', function () {
+    return KR.offsetY('q', 0, LAN) === -LAN.gapPx &&
+           KR.offsetY('a', 0, LAN) === 0 &&
+           KR.offsetY('z', 0, LAN) === LAN.gapPx;
+  });
+  check(vLaneHost, '★ 范围口径（泠-103）：远端散到屏幕上下两端，非中央窄带（|offsetY| ≥ 300px）', function () {
+    return LAN.gapPx >= 300 && KR.offsetY('q', 0, LAN) <= -300 &&
+           KR.offsetY('z', 0, LAN) >= 300;
+  });
+  check(vLaneHost, '★ 墨珠判定点 p=1 全行严格归 0（中央轨迹线 / 单轨）', function () {
+    return ['q', 'a', 'z', 'c', ' '].every(function (k) {
+      return KR.offsetY(k, 1, LAN) === 0;
+    });
+  });
+  check(vLaneHost, '★ 连续曲线无平台期（泠-104）：p=0.55 仍在收拢，判定窗 p=0.968 的 |y| < 1px', function () {
+    var mid = KR.fade(0.55, LAN);
+    return mid > 0 && mid < 1 &&
+           Math.abs(KR.offsetY('q', 0.968, LAN)) < 1 &&
+           Math.abs(KR.offsetY('z', 0.968, LAN)) < 1;
+  });
+  check(vLaneHost, '★ fade 单调不增（0 → 1），端点精确 f(0)=1 / f(1)=0', function () {
+    var prev = Infinity, mono = true;
+    for (var p = 0; p <= 1.0001; p += 0.02) {
+      var v = KR.fade(Math.min(p, 1), LAN);
+      if (v > prev + 1e-9) mono = false;
+      prev = v;
+    }
+    return mono && KR.fade(0, LAN) === 1 && KR.fade(1, LAN) === 0;
+  });
+  check(vLaneHost, '★ 抛物线轨迹：fade(0.5)=0.25（y 是 x 的二次函数，p=1 切线水平）', function () {
+    var o = { rows: LAN.rows, gapPx: LAN.gapPx, spawnX: SPAWN, curve: 'parabola',
+              convergeAt: LAN.convergeAt, power: LAN.power };
+    return KR.fade(0.5, o) === 0.25 && KR.fade(0, o) === 1 && KR.fade(1, o) === 0;
+  });
+  check(vLaneHost, '★ 滚摆线轨迹可用且起点更陡（最速降线），端点精确', function () {
+    var o = { rows: LAN.rows, gapPx: LAN.gapPx, spawnX: SPAWN, curve: 'cycloid',
+              convergeAt: LAN.convergeAt, power: LAN.power };
+    var prev = Infinity, mono = true;
+    for (var p = 0; p <= 1.0001; p += 0.02) {
+      var v = KR.fade(Math.min(p, 1), o);
+      if (v > prev + 1e-9) mono = false;
+      prev = v;
+    }
+    return mono && KR.fade(0, o) === 1 && KR.fade(1, o) === 0 &&
+           KR.fade(0.1, o) < KR.fade(0.1, LAN);
+  });
+  check(vLaneHost, '★ 旧 power 曲线仍兼容（p≥convergeAt 归 0），但不再默认', function () {
+    var o = { rows: LAN.rows, gapPx: LAN.gapPx, spawnX: SPAWN, curve: 'power',
+              convergeAt: LAN.convergeAt, power: LAN.power };
+    return KR.fade(LAN.convergeAt, o) === 0 && KR.fade(1, o) === 0 &&
+           LAN.curve !== 'power';
+  });
+  check(vLaneHost, '★ progressOfX：屏幕外生成点 0 / 墨珠判定点 1 / 过点钳到 1（第三参 spawnX）', function () {
+    return KR.progressOfX(SPAWN, 220, SPAWN) === 0 &&
+           KR.progressOfX(220, 220, SPAWN) === 1 &&
+           KR.progressOfX(100, 220, SPAWN) === 1 &&
+           KR.progressOfX(1280, 220, SPAWN) > 0 && KR.progressOfX(1280, 220, SPAWN) < 1;
+  });
+  check(vLaneHost, '★ 生成点在屏幕外（泠-104）：#lane.left(100) + spawnX > 舞台 1920', function () {
+    return 100 + SPAWN > 1920;
+  });
+  check(vLaneHost, '★ 关卡覆盖生效：lanesCfg 可改 gapPx（走合并链，谱面零改动）', function () {
+    var over = { rows: LAN.rows, gapPx: LAN.gapPx + 60, spawnX: SPAWN, curve: LAN.curve,
+                 convergeAt: LAN.convergeAt, power: LAN.power };
+    return KR.offsetY('z', 0, over) === LAN.gapPx + 60 && KR.offsetY('z', 0, LAN) === LAN.gapPx;
+  });
+  check(vLaneHost, '★ Note 四项字段零新增（泠-92 冻结；行号由 key 派生，不进谱面）', function () {
+    return POEM.notes.every(function (n) {
+      var k = Object.keys(n).sort().join(',');
+      return k === 'hold,key,t,ziIdx' || k === 'hold,key,mark,t,ziIdx';
+    });
+  });
+  check(vLaneHost, '★ 74 颗 note 的 key 全部可查到行或为句读', function () {
+    return POEM.notes.every(function (n) { return KR.rowOf(n.key) >= 0 || n.key === ' '; });
+  });
+
+  /* ---------- ⑧ 泠-147：飞白摹档最小对局（data/glyph-yong.js，交接稿 §1.3/§3.2） ---------- */
+  var fbTitle = document.createElement('h2');
+  fbTitle.textContent = '⑧ 飞白 · 永字八法摹档对局（glyph-yong + Validator 飞白分支）';
+  var fbHost = document.createElement('div');
+  document.body.insertBefore(fbTitle, bannerAnchor);
+  document.body.insertBefore(fbHost, bannerAnchor);
+
+  var GY = Lingmo.Data.Glyphs && Lingmo.Data.Glyphs['yong'];
+
+  check(fbHost, 'Lingmo.Data.Glyphs[\'yong\'] 已内置（script 标签通道零 fetch）', function () {
+    return !!(Lingmo.Data.Glyphs && GY);
+  });
+  check(fbHost, '★ 永字数据通过 Validator.validate()（飞白 ANCHOR_ORDER 分支）', function () {
+    return GY && VAL.validate(GY).ok === true;
+  });
+  check(fbHost, '★ 8 笔齐备，笔序 order = 下标+1，八法名定死（侧勒努趯策掠啄磔）', function () {
+    if (!GY || GY.strokes.length !== 8) return false;
+    var names = ['侧','勒','努','趯','策','掠','啄','磔'];
+    return GY.strokes.every(function (s, i) { return s.order === i + 1 && s.name === names[i]; });
+  });
+  check(fbHost, '★ 锚点总数 ≥16 且每笔 ≥2（起笔 + 收笔）', function () {
+    if (!GY) return false;
+    var n = GY.strokes.reduce(function (a, s) { return a + s.anchors.length; }, 0);
+    return n >= 16 && GY.strokes.every(function (s) { return s.anchors.length >= 2; });
+  });
+  check(fbHost, '★ 每笔 segments.length = anchors.length − 1（段锚对应）', function () {
+    return GY && GY.strokes.every(function (s) {
+      return s.segments.length === s.anchors.length - 1;
+    });
+  });
+  check(fbHost, '★ 锚点 kind 合法（start/dun/end），首=start 末=end，t 绝对递增', function () {
+    return GY && GY.strokes.every(function (s) {
+      var a = s.anchors;
+      if (a[0].kind !== 'start' || a[a.length - 1].kind !== 'end') return false;
+      return a.every(function (an, i) {
+        return ['start','dun','end'].indexOf(an.kind) >= 0 &&
+          (i === 0 || an.t > a[i - 1].t);
+      });
+    });
+  });
+  check(fbHost, '★ 归一坐标 0..1（path / anchors / r 合法，hookWidth > 0）', function () {
+    return GY && GY.strokes.every(function (s) {
+      if (!(s.hookWidth > 0)) return false;
+      var ok = s.path.every(function (p) { return p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1; });
+      return ok && s.anchors.every(function (a) {
+        return a.x >= 0 && a.x <= 1 && a.y >= 0 && a.y <= 1 && a.r > 0;
+      });
+    });
+  });
+  check(fbHost, '★ 墨耗 inkCost 按笔型声明（点 1 / 画 2 / 长画 3~4）', function () {
+    return GY && GY.strokes.every(function (s) { return s.inkCost >= 1 && s.inkCost <= 4; });
+  });
+  check(fbHost, '★ 掭墨槽 1 处（tianmo，提笔态 +2 / 枯笔 +4，漏失零罚）', function () {
+    return GY && GY.inkSlots.length === 1 && GY.inkSlots[0].kind === 'tianmo' &&
+      typeof GY.inkSlots[0].t === 'number' && FIN.ink.tianmoHe === 2 && FIN.ink.tianmoHeDry === 4;
+  });
+  check(fbHost, '★ 判定层零改：Judge.hit/expire 原语仍可用（飞白在模式层映射中锋/侧锋/败笔）', function () {
+    var w = { perfect: 50, good: 120, early: 400 };
+    return Lingmo.Judge.hit(1000, 1000, w).verdict === 'PERFECT' &&
+      Lingmo.Judge.hit(1060, 1000, w).verdict === 'GOOD' &&
+      Lingmo.Judge.expire(1121, 1000, w).verdict === 'MISS';
+  });
+  check(fbHost, '★ 成色字段齐备：chengSe 查表 + 品级九档阈值（品由时间轴 / 色由成色）', function () {
+    return FIN.chengSe && FIN.chengSe.rule === 'min' && FIN.chengSe.segR.bao && FIN.chengSe.hook &&
+      FIN.grade && FIN.grade.pin.length === 2 && FIN.grade.se.length === 2;
+  });
+  check(fbHost, '★ 谱面只读：Validator 校验前后 glyph JSON 完全一致', function () {
+    var before = JSON.stringify(GY);
+    VAL.validate(GY);
+    return JSON.stringify(GY) === before;
+  });
+
+  /* ---------- ⑧b 泠-186：律动锚点判定契约 + 名帖隐身 + 推送关卡通道 ---------- */
+  check(fbHost, '★ 律动判定：锚点 t 全落配乐 13.2s 内，首 2000 / 末 11200（到点判定可行）', function () {
+    if (!GY) return false;
+    var ts = [];
+    GY.strokes.forEach(function (s) { s.anchors.forEach(function (a) { ts.push(a.t); }); });
+    ts.sort(function (a, b) { return a - b; });
+    return ts[0] === 2000 && ts[ts.length - 1] === 11200 && ts.every(function (t) { return t >= 0 && t < 13200; });
+  });
+  check(fbHost, '★ 判定窗走 Config.finals.windows（50/120/400），锚点 timing 用 Judge.hit 原语', function () {
+    var w = FIN.windows;
+    if (!w || w.perfect !== 50 || w.good !== 120 || w.early !== 400) return false;
+    return Lingmo.Judge.hit(2000, 2000, w).verdict === 'PERFECT' &&
+      Lingmo.Judge.hit(2100, 2000, w).verdict === 'GOOD' &&
+      Lingmo.Judge.expire(2200, 2000, w).verdict === 'MISS';
+  });
+  check(fbHost, '★ 成色不判级：段速 r = 实际耗时 ÷ templateMs，越界降档不致死（§1.3 木桶）', function () {
+    var b = FIN.chengSe.segR.bao, h = FIN.chengSe.segR.he;
+    function tier(r) { return (r >= b[0] && r <= b[1]) ? 1 : ((r >= h[0] && r <= h[1]) ? 0.6 : 0.2); }
+    return tier(1.0) === 1 && tier(1.3) === 0.6 && tier(3.0) === 0.2 &&
+      GY.strokes.every(function (s) { return s.segments.every(function (g) { return g.templateMs > 0; }); });
+  });
+  check(fbHost, '★ 推送关卡通道：研墨键 lingmo.feibai.charts 与草稿键分离，内置 yong 零碰', function () {
+    return Lingmo.Storage.keyOf('feibai', 'charts') === 'lingmo.feibai.charts' &&
+      Lingmo.Storage.keyOf('feibai', 'draft') === 'lingmo.feibai.draft' &&
+      GY.id === 'yong';
+  });
+
+  /* ---------- ⑨ 泠-165：推敲（风雅谱面编辑器）纯逻辑槽 ---------- */
+  var tqTitle = document.createElement('h2');
+  tqTitle.textContent = '⑨ 推敲 · 风雅谱面编辑器（splitPoem / layNotes / 导出契约 / 草稿通道）';
+  var tqHost = document.createElement('div');
+  document.body.insertBefore(tqTitle, bannerAnchor);
+  document.body.insertBefore(tqHost, bannerAnchor);
+
+  var TQ = Lingmo.Data.TuiqiaoCore;
+
+  check(tqHost, 'Lingmo.Data.TuiqiaoCore 已内置（script 标签通道，dev 与编辑器共用同一实现）', function () {
+    return !!(TQ && typeof TQ.layNotes === 'function' && typeof TQ.parseChart === 'function');
+  });
+  check(tqHost, '★ 拆字组：10 字 + 行末句读挂在对应字组（，/。）', function () {
+    var r = TQ.splitPoem('床前明月光，疑是地上霜。');
+    return r.zi.length === 10 && r.marks.length === 10 &&
+      r.marks[4] === '，' && r.marks[9] === '。' && r.zi[0].zi === '床' && r.zi[9].zi === '霜';
+  });
+  check(tqHost, '★ 拼音字母化：ü→v、大小写归一、非字母剔除', function () {
+    return TQ.pinyinLetters('Lü') === 'lv' && TQ.pinyinLetters('chuang') === 'chuang' &&
+      TQ.pinyinLetters('nǚ') === 'nv' && TQ.pinyinLetters('a-b') === 'ab';
+  });
+  check(tqHost, '★ 铺谱仅输入加速器：字母数与各字拼音逐字相等，句读独占一拍', function () {
+    var zi = TQ.splitPoem('床前明月光，').zi;
+    ['chuang','qian','ming','yue','guang'].forEach(function (p, i) { zi[i].pinyin = p; });
+    var ns = TQ.layNotes(zi, ['', '', '', '', '，'], 800, 2000);
+    var letters = ns.filter(function (n) { return n.key !== ' '; });
+    var judou = ns.filter(function (n) { return n.key === ' '; });
+    return letters.length === 22 && judou.length === 1 &&
+      letters[0].key === 'c' && letters[0].t === 2000 &&
+      judou[0].t === 2000 + 22 * 800 && judou[0].ziIdx === -1 && judou[0].mark === '，';
+  });
+  check(tqHost, '吸附 quant 精确落网格（1100→800 / 1250→1600）', function () {
+    return TQ.quant(1100, 800) === 800 && TQ.quant(1250, 800) === 1600 && TQ.quant(-5, 800) === 0;
+  });
+  check(tqHost, '★ 吸附跟 BPM 联动（泠-184）：75BPM 1/4拍=200ms；120BPM 同档=125ms', function () {
+    return TQ.snapMs(75, 0.25) === 200 && TQ.snapMs(120, 0.25) === 125 &&
+      TQ.snapMs(75, 1) === 800 && TQ.snapMs(60, 1) === 1000 &&
+      TQ.snapMs(75, 0.125) === 100 && TQ.snapMs(75, 0.5) === 400 &&
+      TQ.snapMs(0, 1) === 833; /* 非法 BPM 回退 72 */
+  });
+  check(tqHost, '★ 旧草稿固定毫秒档可迁移到拍分数（200ms@75→1/4拍；800ms@120→1拍）', function () {
+    return Math.abs(TQ.nearestDiv(75, 200) - 0.25) < 1e-9 &&
+      Math.abs(TQ.nearestDiv(120, 800) - 1) < 1e-9 &&
+      Math.abs(TQ.nearestDiv(60, 500) - 0.5) < 1e-9;
+  });
+  check(tqHost, '工程态 ui 只存拍分数 gridDiv，不泄 gridMs（谱面 schema 零变）', function () {
+    var p = TQ.fromChart(POEM), c = TQ.toChart(p), s = JSON.stringify(c);
+    return typeof p.ui.gridDiv === 'number' && !('gridMs' in p.ui) &&
+      s.indexOf('gridDiv') < 0 && s.indexOf('gridMs') < 0;
+  });
+  check(tqHost, '★ 内置谱经工程往返后字段与顺序零变（note 四项 / 句读五项）', function () {
+    var c = TQ.toChart(TQ.fromChart(POEM));
+    return JSON.stringify(c) === JSON.stringify(POEM);
+  });
+  check(tqHost, '★ 往返谱仍过 Validator（74 颗 / 20 字组 / 4 hold / 4 句读）', function () {
+    var c = TQ.toChart(TQ.fromChart(POEM));
+    var v = TQ.validate(c);
+    return v.ok === true && c.notes.length === 74 && c.zi.length === 20 &&
+      c.notes.filter(function (n) { return n.hold > 0; }).length === 4 &&
+      c.notes.filter(function (n) { return n.key === ' '; }).length === 4;
+  });
+  check(tqHost, '★ 导出 data/*.js 文本可被 parseChart 读回（零 eval、零 fetch）', function () {
+    var code = TQ.exportJs(POEM);
+    return code.indexOf('P[') >= 0 && code.indexOf('Lingmo.Data.Poems') < 0 &&
+      JSON.stringify(TQ.parseChart(code)) === JSON.stringify(POEM);
+  });
+  check(tqHost, 'JSON 契约亦可导入；工程态 ui/marks 不泄入谱面', function () {
+    var p = TQ.fromChart(POEM);
+    var c = TQ.parseChart(JSON.stringify(TQ.toChart(p)));
+    var out = JSON.stringify(c);
+    return c.notes.length === 74 && out.indexOf('"ui"') < 0 && out.indexOf('"marks"') < 0 &&
+      out.indexOf('"savedAt"') < 0;
+  });
+  check(tqHost, '★ 改坏一颗拍位即报 COLLISION + SAME_LANE_GAP（随改随算）', function () {
+    var c = JSON.parse(JSON.stringify(POEM));
+    c.notes[1].t = c.notes[0].t;
+    var v = TQ.validate(c);
+    return !v.ok && v.errors.some(function (e) { return e.code === 'COLLISION'; }) &&
+      v.errors.some(function (e) { return e.code === 'SAME_LANE_GAP'; });
+  });
+  check(tqHost, '草稿通道键名定死：lingmo.tuiqiao.project / lingmo.fengya.draft', function () {
+    return Lingmo.Storage.keyOf('tuiqiao', 'project') === 'lingmo.tuiqiao.project' &&
+      Lingmo.Storage.keyOf(null, 'fengya.draft') === 'lingmo.fengya.draft';
+  });
+  check(tqHost, '谱面 schema 无 KD 旧字段（b/d/u/type/startAt/text）', function () {
+    var c = TQ.toChart(TQ.fromChart(POEM));
+    var bad = ['b','d','u','type','startAt','text','sections'];
+    return c.notes.every(function (n) {
+      return Object.keys(n).every(function (k) { return bad.indexOf(k) < 0; });
+    });
+  });
+
+  /* ---------- ⑩ 泠-166：研墨（飞白手写稿编辑器）纯逻辑槽 ---------- */
+  var mxTitle = document.createElement('h2');
+  mxTitle.textContent = '⑩ 研墨 · 飞白手写稿编辑器（描笔 / 锚段 / 导出 / 草稿通道）';
+  var mxHost = document.createElement('div');
+  document.body.insertBefore(mxTitle, bannerAnchor);
+  document.body.insertBefore(mxHost, bannerAnchor);
+
+  var MX = Lingmo.Data.MoxiCore;
+  var GY = Lingmo.Data.Glyphs && Lingmo.Data.Glyphs['yong'];
+
+  check(mxHost, 'Lingmo.Data.MoxiCore 已内置（script 标签通道，dev 与编辑器共用同一实现）', function () {
+    return !!(MX && typeof MX.strokeFromPath === 'function' && typeof MX.parseChart === 'function');
+  });
+  check(mxHost, '空稿形状：1 笔 / 起顿收 3 锚 / 2 段 / 无槽', function () {
+    var g = MX.blankGlyph('永');
+    return g.mode === 'feibai' && g.zi === '永' && g.strokes.length === 1 &&
+      g.strokes[0].anchors.length === 3 && g.strokes[0].segments.length === 2 &&
+      g.inkSlots.length === 0;
+  });
+  check(mxHost, '★ 描笔落锚：两点采样补中点，锚为 start/dun/end，段时长逐拍相连', function () {
+    var s = MX.strokeFromPath([{ x: 0.2, y: 0.3 }, { x: 0.8, y: 0.3 }], { startT: 2000, segMs: 300 });
+    var a = s.anchors;
+    return s.path.length === 3 && s.path[1].x === 0.5 &&
+      a[0].kind === 'start' && a[1].kind === 'dun' && a[2].kind === 'end' &&
+      a[0].t === 2000 && a[1].t === 2300 && a[2].t === 2600 &&
+      s.segments.length === 2 && s.segments[0].templateMs === 300;
+  });
+  check(mxHost, '★ 改段时长后重算后续锚 t（拍由人定，链条不断）', function () {
+    var s = MX.strokeFromPath([{ x: 0.1, y: 0.1 }, { x: 0.5, y: 0.5 }, { x: 0.9, y: 0.9 }], { startT: 2000, segMs: 400 });
+    s.segments[0].templateMs = 700;
+    MX.resegment(s, 2000);
+    return s.anchors[1].t === 2700 && s.anchors[2].t === 3100 && s.segments[1].templateMs === 400;
+  });
+  check(mxHost, '★ 内置永字稿通过研墨结构校验（8 笔 / 21 锚 / 1 槽）', function () {
+    var v = MX.validate(GY);
+    return v.ok === true && GY.strokes.length === 8 && GY.inkSlots.length === 1;
+  });
+  check(mxHost, '★ 锚 t 改撞即报 COLLISION（随改随算）', function () {
+    var g = JSON.parse(JSON.stringify(GY));
+    g.strokes[0].anchors[1].t = g.strokes[0].anchors[0].t;
+    var v = MX.validate(g);
+    return !v.ok && v.errors.some(function (e) { return e.code === 'COLLISION'; });
+  });
+  check(mxHost, '路径坐标越界即报 RANGE_INVALID（归一 0..1）', function () {
+    var g = JSON.parse(JSON.stringify(GY));
+    g.strokes[0].path[0].x = 1.4;
+    var v = MX.validate(g);
+    return !v.ok && v.errors.some(function (e) { return e.code === 'RANGE_INVALID'; });
+  });
+  check(mxHost, '★ 导出 glyph-*.js 文本可被 parseChart 读回（零 eval、零 fetch）', function () {
+    var code = MX.exportJs('yong', GY);
+    return code.indexOf("D.Glyphs['yong']") >= 0 && code.indexOf('"ui"') < 0 &&
+      JSON.stringify(MX.parseChart(code)) === JSON.stringify(GY);
+  });
+  check(mxHost, 'JSON 契约亦可导入；ui / guideImage / savedAt 不泄入字形稿', function () {
+    var p = { glyph: JSON.parse(JSON.stringify(GY)), ui: { guideImage: 'data:image/png;base64,xx', guideOpacity: 77 } };
+    var g = MX.parseChart(JSON.stringify(MX.toChart(p)));
+    var out = JSON.stringify(g);
+    return g.strokes.length === 8 && out.indexOf('"ui"') < 0 &&
+      out.indexOf('guideImage') < 0 && out.indexOf('savedAt') < 0;
+  });
+  check(mxHost, '笔序重排只改 order，不改 t / path / 锚点', function () {
+    var g = JSON.parse(JSON.stringify(GY));
+    var t0 = g.strokes[0].anchors[0].t;
+    var d0 = JSON.stringify(g.strokes[0].path);
+    g.strokes.reverse();
+    MX.resequence(g);
+    return g.strokes[0].order === 1 && g.strokes[7].order === 8 &&
+      g.strokes[7].anchors[0].t === t0 && JSON.stringify(g.strokes[7].path) === d0;
+  });
+  check(mxHost, '段 templateMs 非法即报 SEGMENT_INVALID（须正整数）', function () {
+    var g = JSON.parse(JSON.stringify(GY));
+    g.strokes[0].segments[0].templateMs = 0;
+    var v = MX.validate(g);
+    return !v.ok && v.errors.some(function (e) { return e.code === 'SEGMENT_INVALID'; });
+  });
+  check(mxHost, '路径像素映射 1000×780 对齐飞白对局；草稿键名定死', function () {
+    var d = MX.pathD([{ x: 0.5, y: 0.5 }]);
+    return d === 'M500.0 390.0' && MX.W === 1000 && MX.H === 780 &&
+      Lingmo.Storage.keyOf('moxi', 'project') === 'lingmo.moxi.project' &&
+      Lingmo.Storage.keyOf(null, 'feibai.draft') === 'lingmo.feibai.draft';
+  });
+  check(mxHost, '★ 连续笔锋基线：四档硬边已拆除，起收锋 / 顿笔参数在手（泠-184）', function () {
+    var p = MX.INK_PROFILE;
+    return p.min === 4 && p.max === 34 && p.vMid === 0.00025 &&
+      MX.smooth01(-1) === 0 && MX.smooth01(2) === 1 && MX.smooth01(0.5) === 0.5 &&
+      MX.speedBand === undefined && MX.INK_BANDS === undefined;
+  });
+  check(mxHost, '★ 永字 8 笔出闭合墨形：宽度连续无跳变、首尾收锋、稿面零回写（泠-184）', function () {
+    var g = JSON.parse(JSON.stringify(GY)), before = JSON.stringify(g), ok = true, n = 0;
+    g.strokes.forEach(function (s) {
+      var o = MX.inkOutline(s);
+      if (!o.d || o.d.charAt(0) !== 'M' || o.d.slice(-1) !== 'Z' || o.widths.length < 8) { ok = false; return; }
+      n++;
+      var w = o.widths, mid = Math.floor(w.length / 2), jump = 0;
+      for (var i = 1; i < w.length; i++) jump = Math.max(jump, Math.abs(w[i] - w[i - 1]));
+      if (jump > 6 || w[0] >= w[mid] || w[w.length - 1] >= w[mid]) ok = false;
+    });
+    return ok && n === 8 && JSON.stringify(g) === before;
+  });
+  check(mxHost, '★ 流速联动：段 templateMs 拉长墨形变粗、缩短变枯（泠-184）', function () {
+    function maxW(ms0, ms1) {
+      var s = JSON.parse(JSON.stringify(GY.strokes[1]));
+      s.segments[0].templateMs = ms0;
+      s.segments[1].templateMs = ms1;
+      return MX.inkOutline(s).max;
+    }
+    var slow = maxW(2400, 2400), fast = maxW(60, 60);
+    return slow > fast + 4 && slow <= MX.INK_PROFILE.max && fast >= MX.INK_PROFILE.min;
+  });
+
+  /* ---------- ⑩a 飞白游戏落笔墨形（泠-188）：游戏页与研墨同口径，四档分段已拆 ---------- */
+  check(mxHost, '★ 飞白落笔走连续闭合墨形：手迹密采样出 M…Z、宽度连续、首尾收锋（泠-188）', function () {
+    var p = [], i;
+    for (i = 0; i <= 20; i++) p.push({ x: 0.2 + 0.03 * i, y: 0.5 + 0.02 * Math.sin(i / 3), t: i * 60 });
+    var o = MX.inkOutlineFromTimed(p, []);
+    if (!o.d || o.d.charAt(0) !== 'M' || o.d.slice(-1) !== 'Z' || o.widths.length < 20) return false;
+    var w = o.widths, mid = Math.floor(w.length / 2), jump = 0;
+    for (i = 1; i < w.length; i++) jump = Math.max(jump, Math.abs(w[i] - w[i - 1]));
+    return jump <= 6 && w[0] < w[mid] && w[w.length - 1] < w[mid] && o.max > o.min + 3;
+  });
+  check(mxHost, '★ 飞白笔速联动：同一手迹慢写粗、快写枯（泠-188，与研墨同口径）', function () {
+    function hand(step) {
+      var p = [], i;
+      for (i = 0; i <= 20; i++) p.push({ x: 0.2 + 0.03 * i, y: 0.5, t: i * step });
+      return MX.inkOutlineFromTimed(p, []).max;
+    }
+    var slow = hand(60), fast = hand(6);
+    return slow > fast + 4 && slow <= MX.INK_PROFILE.max && fast >= MX.INK_PROFILE.min;
+  });
+
+  /* ---------- ⑩b 多字关卡容器（泠-187） ---------- */
+  check(mxHost, '★ 多字关卡：字序列逐字排起点，字形稿 schema 零新增（泠-187）', function () {
+    var g1 = JSON.parse(JSON.stringify(GY)), g2 = JSON.parse(JSON.stringify(GY));
+    var before = JSON.stringify(g1);
+    var cs = MX.layoutChars([{ glyph: g1, tie: 'A' }, { glyph: g2, tie: 'B' }]);
+    var ok = cs.length === 2 && cs[0].startMs === 0 && cs[1].startMs === MX.charSpan(g1) &&
+      cs[0].tie === 'A' && cs[1].tie === 'B' &&
+      cs[0].glyph === g1 && JSON.stringify(g1) === before;   /* 不回写字形稿 */
+    var lesson = MX.toLesson('xi', cs, 123);
+    return ok && lesson.id === 'xi' && lesson.chars.length === 2 &&
+      lesson.title === '永永' && lesson.song.songFile === 'yong.mp3';
+  });
+  check(mxHost, '★ 单字旧档自动升为单字关卡；坏字被剔除（泠-187）', function () {
+    var one = MX.asChars({ glyph: GY, tie: 'T', savedAt: 9 });
+    var multi = MX.asChars({ chars: [
+      { glyph: GY, tie: '' }, { glyph: { mode: 'poem' } }, null
+    ] });
+    return one.length === 1 && one[0].startMs === 0 && one[0].tie === 'T' &&
+      multi.length === 1 && multi[0].glyph === GY;
+  });
+
+  /* ---------- ⑪ 风雅草稿删谱通道（泠-179） ---------- */
+  var delHost = document.createElement('div');
+  document.body.appendChild(delHost);
+  check(delHost, '风雅草稿谱与成绩档键名定死（泠-179）', function () {
+    return Lingmo.Storage.keyOf(null, 'fengya.draft') === 'lingmo.fengya.draft' &&
+      Lingmo.Storage.keyOf(null, 'rec.fengya.__draft.yao') === 'lingmo.rec.fengya.__draft.yao';
+  });
+  check(delHost, 'Storage.global.remove 可清风雅草稿通道（泠-179）', function () {
+    var k = 'lingmo.fengya.draft';
+    try {
+      window.localStorage.setItem(k, JSON.stringify({ id: '__draft', zi: [], notes: [] }));
+      Lingmo.Storage.global.remove('fengya.draft');
+      return window.localStorage.getItem(k) === null;
+    } catch (e) { return false; }
+  });
+
+  /* ---------- 汇总 ---------- */
+  var banner = document.getElementById('banner');
+  var allOk = failed === 0;
+  banner.className = 'banner ' + (allOk ? 'all-ok' : 'any-fail');
+  banner.textContent = allOk
+    ? '冒烟全绿：' + passed + ' 项断言全部通过'
+    : '冒烟有红：通过 ' + passed + ' 项 / 失败 ' + failed + ' 项（见上方红行）';
+  if (allOk) {
+    console.log('[lingmo dev] 冒烟全绿：' + passed + ' 项');
+  } else {
+    console.error('[lingmo dev] 冒烟失败：' + failed + ' 项');
+  }
+})();
+</script>
+</body>
+</html>
