@@ -18,7 +18,7 @@ if (/[?&]enter=1(?:&|$)/.test(location.search)) document.documentElement.classNa
      否则 var(--font-*) 找不到内置字体。src 文件路径不变。 */
   @font-face {
     font-family: "Zhi Mang Xing";
-    src: url("assets/fonts/ZhiMangXing-Regular.ttf") format("truetype");
+    src: url("assets/fonts/ZhiMangXing-subset.woff2") format("woff2"), url("assets/fonts/ZhiMangXing-Regular.ttf") format("truetype");
     font-display: swap;
   }
   @font-face {
